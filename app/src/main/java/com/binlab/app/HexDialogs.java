@@ -59,7 +59,8 @@ public final class HexDialogs {
             Context context,
             final long offset,
             byte currentByte,
-            final ByteEditListener listener
+            final ByteEditListener listener,
+            final Runnable onBookmarkRequested
     ) {
         int unsigned = currentByte & 0xFF;
         String ascii = (unsigned >= 0x20 && unsigned <= 0x7E) ? String.valueOf((char) unsigned) : ".";
@@ -113,6 +114,9 @@ public final class HexDialogs {
                         ErrorScreen.show(input.getContext(), "Invalid Hex Byte",
                                 "Enter a valid hexadecimal byte from 00 to FF.");
                     }
+                })
+                .setNeutralButton("Bookmark Offset", (d, w) -> {
+                    if (onBookmarkRequested != null) onBookmarkRequested.run();
                 })
                 .setNegativeButton("Cancel", null)
                 .show();

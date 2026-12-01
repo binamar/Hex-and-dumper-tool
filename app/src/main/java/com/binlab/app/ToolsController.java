@@ -13,6 +13,7 @@ public final class ToolsController {
         void setBusy(boolean busy, String message);
         void onJumpToOffset(long offset, long matchStart, int matchLen);
         void onPatchApplied(long offset, byte[] oldBytes, byte[] newBytes, String note);
+        void onBookmarkRequested(String defaultName, long offset, String note);
         void onToast(String message);
         boolean isFinished();
     }
@@ -104,7 +105,7 @@ public final class ToolsController {
                 ElfSymbolsDialog.show(activity, symbols, sym -> {
                     host.onJumpToOffset(sym.fileOffset, sym.fileOffset, 4);
                     host.onToast("Jumped to " + sym.name);
-                });
+                }, sym -> host.onBookmarkRequested(sym.name, sym.fileOffset, "ELF symbol (" + sym.sectionLabel + ")"));
             }
             @Override public void onError(String message) {
                 if (host.isFinished()) return;
@@ -141,7 +142,7 @@ public final class ToolsController {
                 }, offset -> {
                     host.onJumpToOffset(offset, offset, 4);
                     host.onToast(String.format("Jumped to 0x%X", offset));
-                });
+                }, (label, offset) -> host.onBookmarkRequested(label, offset, "Metadata dump"));
             }
             @Override public void onError(String message) {
                 if (host.isFinished()) return;

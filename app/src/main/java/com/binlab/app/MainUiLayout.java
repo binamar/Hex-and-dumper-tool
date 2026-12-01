@@ -33,6 +33,10 @@ public final class MainUiLayout {
     public final Button elfButton;
     public final Button metadataButton;
     public final Button bundleButton;
+    public final Button diffButton;
+    public final Button stringsButton;
+    public final Button bookmarkAddButton;
+    public final Button bookmarksButton;
     public final HorizontalScrollView hexScrollView;
     public final ListView hexListView;
 
@@ -74,6 +78,10 @@ public final class MainUiLayout {
         elfButton = makeButton(context, "ELF/ARM64", 0xFF21262D);
         metadataButton = makeButton(context, "Metadata", 0xFF21262D);
         bundleButton = makeButton(context, "UnityFS", 0xFF21262D);
+        diffButton = makeButton(context, "Diff", 0xFF21262D);
+        stringsButton = makeButton(context, "Strings", 0xFF21262D);
+        bookmarkAddButton = makeButton(context, "Bookmark", 0xFF21262D);
+        bookmarksButton = makeButton(context, "Bookmarks", 0xFF21262D);
         actionRow.addView(goToButton);
         addWithLeftMargin(context, actionRow, searchButton, 6);
         addWithLeftMargin(context, actionRow, nextButton, 6);
@@ -82,6 +90,10 @@ public final class MainUiLayout {
         addWithLeftMargin(context, actionRow, elfButton, 6);
         addWithLeftMargin(context, actionRow, metadataButton, 6);
         addWithLeftMargin(context, actionRow, bundleButton, 6);
+        addWithLeftMargin(context, actionRow, diffButton, 6);
+        addWithLeftMargin(context, actionRow, stringsButton, 6);
+        addWithLeftMargin(context, actionRow, bookmarkAddButton, 6);
+        addWithLeftMargin(context, actionRow, bookmarksButton, 6);
         actionScroll.addView(actionRow);
         root.addView(actionScroll, matchWrap());
 
@@ -181,6 +193,7 @@ public final class MainUiLayout {
         loadingBar.setVisibility(busy ? View.VISIBLE : View.GONE);
         loadingText.setText(msg);
         openButton.setEnabled(!busy);
+        diffButton.setEnabled(!busy);
         if (busy) {
             saveButton.setEnabled(false);
             searchButton.setEnabled(false);
@@ -189,6 +202,9 @@ public final class MainUiLayout {
             elfButton.setEnabled(false);
             metadataButton.setEnabled(false);
             bundleButton.setEnabled(false);
+            stringsButton.setEnabled(false);
+            bookmarkAddButton.setEnabled(false);
+            bookmarksButton.setEnabled(false);
         }
     }
 
@@ -204,6 +220,7 @@ public final class MainUiLayout {
             boolean hasFile,
             boolean hasPattern,
             int historyCount,
+            int bookmarkCount,
             boolean canUndo,
             int undoCount
     ) {
@@ -216,6 +233,10 @@ public final class MainUiLayout {
         elfButton.setEnabled(hasFile);
         metadataButton.setEnabled(hasFile);
         bundleButton.setEnabled(hasFile);
+        stringsButton.setEnabled(hasFile);
+        bookmarkAddButton.setEnabled(hasFile);
+        bookmarksButton.setEnabled(hasFile);
+        bookmarksButton.setText(bookmarkCount > 0 ? "Bookmarks (" + bookmarkCount + ")" : "Bookmarks");
         undoButton.setEnabled(canUndo);
         undoButton.setText(canUndo ? "Undo (" + undoCount + ")" : "Undo");
     }
