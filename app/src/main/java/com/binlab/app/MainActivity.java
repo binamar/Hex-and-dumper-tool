@@ -57,6 +57,7 @@ public class MainActivity extends Activity implements ToolsController.Host, Patc
         ui.inspectButton.setOnClickListener(v -> extras.openInspector(this, reader, patchSession, topVisibleOffset, this));
         ui.scriptButton.setOnClickListener(v -> extras.openScriptEditor(this, reader, currentDisplayName, patchSession, this));
         ui.romToolsButton.setOnClickListener(v -> extras.openRomTools(this, reader, currentDisplayName, patchSession, topVisibleOffset, this));
+        HelpTips.attach(this, ui);
         ui.undoButton.setOnClickListener(v -> performUndo());
         ui.historyButton.setOnClickListener(v -> historyController.openHistory(
                 this, reader, patchSession, REQUEST_EXPORT_PATCHES, REQUEST_IMPORT_PATCHES, this));
