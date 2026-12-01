@@ -118,4 +118,14 @@ public final class HexLineFormatter {
         }
         return String.format(Locale.US, "%.2f GB (%,d B)", bytes / (1024.0 * 1024.0 * 1024.0), bytes);
     }
+
+    public static String formatBytesHex(byte[] bytes) {
+        if (bytes == null || bytes.length == 0) return "";
+        StringBuilder sb = new StringBuilder(bytes.length * 3);
+        for (int i = 0; i < bytes.length; i++) {
+            if (i > 0) sb.append(' ');
+            sb.append(String.format(java.util.Locale.US, "%02X", bytes[i] & 0xFF));
+        }
+        return sb.toString();
+    }
 }
