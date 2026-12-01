@@ -24,6 +24,8 @@ public class MainActivity extends Activity implements ToolsController.Host, Patc
     private static final int REQUEST_CREATE_DOCUMENT = 1002;
     private static final int REQUEST_EXPORT_DUMP = 1003;
     private static final int REQUEST_EXTRACT_BUNDLE = 1004;
+    private static final int REQUEST_EXPORT_PATCHES = 1005;
+    private static final int REQUEST_IMPORT_PATCHES = 1006;
 
     private MainUiLayout ui;
     private final FileCacheCopier copier = new FileCacheCopier();
@@ -57,7 +59,8 @@ public class MainActivity extends Activity implements ToolsController.Host, Patc
         ui.searchButton.setOnClickListener(v -> startSearch(false));
         ui.nextButton.setOnClickListener(v -> startSearch(true));
         ui.undoButton.setOnClickListener(v -> performUndo());
-        ui.historyButton.setOnClickListener(v -> historyController.openHistory(this, reader, patchSession, this));
+        ui.historyButton.setOnClickListener(v -> historyController.openHistory(
+                this, reader, patchSession, REQUEST_EXPORT_PATCHES, REQUEST_IMPORT_PATCHES, this));
         ui.elfButton.setOnClickListener(v -> toolsController.openElfArm64(this, reader, patchSession, topVisibleOffset, this));
         ui.metadataButton.setOnClickListener(v -> toolsController.openMetadataDumper(this, reader, currentDisplayName, REQUEST_EXPORT_DUMP, this));
         ui.bundleButton.setOnClickListener(v -> toolsController.openUnityFsInspector(this, reader, REQUEST_EXTRACT_BUNDLE, this));
@@ -114,6 +117,8 @@ public class MainActivity extends Activity implements ToolsController.Host, Patc
         else if (requestCode == REQUEST_CREATE_DOCUMENT) saveToUri(data.getData());
         else if (requestCode == REQUEST_EXPORT_DUMP) toolsController.exportDumpToUri(this, data.getData(), this);
         else if (requestCode == REQUEST_EXTRACT_BUNDLE) toolsController.extractBundleNodeToUri(this, reader, data.getData(), this);
+        else if (requestCode == REQUEST_EXPORT_PATCHES) historyController.exportJsonToUri(this, data.getData(), this);
+        else if (requestCode == REQUEST_IMPORT_PATCHES) historyController.importJsonFromUri(this, reader, patchSession, data.getData(), this);
     }
 
     private void importUri(Uri uri) {

@@ -2,6 +2,7 @@ package com.binlab.app;
 
 import android.app.Activity;
 import android.content.Context;
+import android.net.Uri;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -9,6 +10,7 @@ import java.util.List;
 public final class PatchHistoryController {
 
     public interface Host {
+        void setBusy(boolean busy, String message);
         void onJumpToOffset(long offset, long matchStart, int matchLen);
         void onHistoryChanged();
         void onToast(String message);
@@ -16,6 +18,7 @@ public final class PatchHistoryController {
     }
 
     private final PatchHistoryStore store = new PatchHistoryStore();
+    private final PatchJsonTransfer jsonTransfer = new PatchJsonTransfer();
     private final List<PatchRecord> records = new ArrayList<>();
     private String currentFileName = "";
     private long currentFileSize = -1L;
@@ -25,69 +28,112 @@ public final class PatchHistoryController {
         currentFileName = fileName;
         currentFileSize = fileSize;
         store.loadAsync(activity, fileName, fileSize, new PatchHistoryStore.LoadCallback() {
-            @Override
-            public void onLoaded(List<PatchRecord> loaded) {
-                if (host.isFinished()) return;
-                if (!fileName.equals(currentFileName) || fileSize != currentFileSize) return;
+            @Override public void onLoaded(List<PatchRecord> loaded) {
+                if (host.isFinished() || !fileName.equals(currentFileName) || fileSize != currentFileSize) return;
                 records.clear();
                 records.addAll(loaded);
                 host.onHistoryChanged();
             }
-
-            @Override
-            public void onError(String message) {
-                if (host.isFinished()) return;
-                ErrorScreen.show(activity, "Patch History Error", message);
+            @Override public void onError(String message) {
+                if (!host.isFinished()) ErrorScreen.show(activity, "Patch History Error", message);
             }
         });
     }
 
-    public void recordPatch(
-            final Activity activity,
-            long offset,
-            byte[] oldBytes,
-            byte[] newBytes,
-            String note,
-            final Host host
-    ) {
+    public void recordPatch(Activity activity, long offset, byte[] oldBytes, byte[] newBytes, String note, Host host) {
         if (currentFileSize < 0) return;
-        PatchRecord rec = new PatchRecord(null, offset, oldBytes, newBytes, System.currentTimeMillis(), note);
-        records.add(rec);
+        records.add(new PatchRecord(null, offset, oldBytes, newBytes, System.currentTimeMillis(), note));
         persist(activity, host);
         host.onHistoryChanged();
     }
 
-    public int getCount() {
-        return records.size();
-    }
-
-    public List<PatchRecord> snapshotRecords() {
-        return new ArrayList<>(records);
-    }
+    public int getCount() { return records.size(); }
+    public List<PatchRecord> snapshotRecords() { return new ArrayList<>(records); }
 
     public void openHistory(
-            final Activity activity,
-            final PagedFileReader reader,
-            final PatchSession patchSession,
-            final Host host
+            final Activity activity, final PagedFileReader reader, final PatchSession patchSession,
+            final int exportJsonRequestCode, final int importJsonRequestCode, final Host host
     ) {
         if (reader == null) return;
         PatchHistoryDialog.show(activity, currentFileName, records, new PatchHistoryDialog.Listener() {
-            @Override
-            public void onJumpRequested(PatchRecord record) {
+            @Override public void onJumpRequested(PatchRecord record) {
                 host.onJumpToOffset(record.offset, record.offset, record.newBytes.length);
             }
-
-            @Override
-            public void onRevertSingleRequested(PatchRecord record, Runnable onListUpdated) {
+            @Override public void onRevertSingleRequested(PatchRecord record, Runnable onListUpdated) {
                 revertSingle(activity, reader, patchSession, record, onListUpdated, host);
             }
-
-            @Override
-            public void onRevertAllRequested(Runnable onListUpdated) {
+            @Override public void onRevertAllRequested(Runnable onListUpdated) {
                 revertAll(activity, reader, patchSession, onListUpdated, host);
             }
+            @Override public void onExportJsonRequested() {
+                PatchJsonTransfer.launchExportPicker(activity, currentFileName, exportJsonRequestCode);
+            }
+            @Override public void onImportJsonRequested() {
+                PatchJsonTransfer.launchImportPicker(activity, importJsonRequestCode);
+            }
         });
+    }
+
+    public void exportJsonToUri(final Activity activity, Uri destUri, final Host host) {
+        if (currentFileSize < 0 || records.isEmpty()) return;
+        host.setBusy(true, "Exporting patches JSON...");
+        jsonTransfer.exportAsync(activity, destUri, currentFileName, currentFileSize,
+                snapshotRecords(), new PatchJsonTransfer.ExportCallback() {
+                    @Override public void onExported(int patchCount) {
+                        if (!host.isFinished()) { host.setBusy(false, ""); host.onToast("Exported " + patchCount + " patches to JSON."); }
+                    }
+                    @Override public void onError(String message) {
+                        if (!host.isFinished()) { host.setBusy(false, ""); ErrorScreen.show(activity, "Export Patches Error", message); }
+                    }
+                });
+    }
+
+    public void importJsonFromUri(
+            final Activity activity, final PagedFileReader reader, final PatchSession patchSession,
+            Uri sourceUri, final Host host
+    ) {
+        if (reader == null) return;
+        host.setBusy(true, "Verifying patches against file...");
+        jsonTransfer.verifyImportAsync(activity, sourceUri, reader.getFile(),
+                patchSession.snapshotEdits(), new PatchJsonTransfer.ImportCallback() {
+                    @Override public void onVerified(PatchImportResult result) {
+                        if (!host.isFinished()) { host.setBusy(false, ""); applyVerifiedImport(activity, patchSession, result, host); }
+                    }
+                    @Override public void onError(String message) {
+                        if (!host.isFinished()) {
+                            host.setBusy(false, "");
+                            ErrorScreen.show(activity, "Import Patches Error", message, "Pick a valid BinLab .json patch file.");
+                        }
+                    }
+                });
+    }
+
+    private void applyVerifiedImport(
+            Activity activity,
+            PatchSession patchSession,
+            PatchImportResult result,
+            Host host
+    ) {
+        long firstOffset = -1L;
+        int firstLen = 0;
+        for (PatchImportResult.VerifiedPatch vp : result.verifiedPatches) {
+            PatchRecord p = vp.record;
+            for (int i = 0; i < p.newBytes.length; i++) {
+                patchSession.setByte(p.offset + i, vp.diskBaseBytes[i], p.newBytes[i]);
+            }
+            String note = p.note.isEmpty() ? "Imported JSON patch" : p.note;
+            records.add(new PatchRecord(null, p.offset, p.oldBytes, p.newBytes, System.currentTimeMillis(), note));
+            if (firstOffset < 0) {
+                firstOffset = p.offset;
+                firstLen = p.newBytes.length;
+            }
+        }
+        if (!result.verifiedPatches.isEmpty()) {
+            persist(activity, host);
+            host.onHistoryChanged();
+            host.onJumpToOffset(firstOffset, firstOffset, firstLen);
+        }
+        PatchImportSummaryDialog.show(activity, result);
     }
 
     private void revertSingle(
@@ -204,5 +250,6 @@ public final class PatchHistoryController {
 
     public void shutdown() {
         store.shutdown();
+        jsonTransfer.shutdown();
     }
 }

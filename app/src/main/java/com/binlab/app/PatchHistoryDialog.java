@@ -25,6 +25,8 @@ public final class PatchHistoryDialog {
         void onJumpRequested(PatchRecord record);
         void onRevertSingleRequested(PatchRecord record, Runnable onListUpdated);
         void onRevertAllRequested(Runnable onListUpdated);
+        void onExportJsonRequested();
+        void onImportJsonRequested();
     }
 
     private PatchHistoryDialog() {
@@ -60,6 +62,18 @@ public final class PatchHistoryDialog {
         topRow.addView(revertAllBtn);
         root.addView(topRow, matchWrap());
 
+        LinearLayout jsonRow = new LinearLayout(context);
+        jsonRow.setOrientation(LinearLayout.HORIZONTAL);
+        jsonRow.setPadding(0, dp(context, 6), 0, dp(context, 4));
+        final Button exportJsonBtn = makeBarButton(context, "Export JSON", 0xFF1F6FEB);
+        final Button importJsonBtn = makeBarButton(context, "Import JSON", 0xFF238636);
+        jsonRow.addView(exportJsonBtn);
+        LinearLayout.LayoutParams impLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        impLp.leftMargin = dp(context, 8);
+        jsonRow.addView(importJsonBtn, impLp);
+        root.addView(jsonRow, matchWrap());
+
         final TextView emptyView = new TextView(context);
         emptyView.setText("No patches recorded for this file yet.");
         emptyView.setTextColor(0xFF8B949E);
@@ -69,7 +83,7 @@ public final class PatchHistoryDialog {
         final ListView listView = new ListView(context);
         listView.setFastScrollEnabled(true);
         root.addView(listView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 340)
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 320)
         ));
 
         final AlertDialog dialog = new AlertDialog.Builder(context)
@@ -86,12 +100,16 @@ public final class PatchHistoryDialog {
             ));
             boolean hasItems = count > 0;
             revertAllBtn.setEnabled(hasItems);
+            exportJsonBtn.setEnabled(hasItems);
             emptyView.setVisibility(hasItems ? View.GONE : View.VISIBLE);
             listView.setVisibility(hasItems ? View.VISIBLE : View.GONE);
             if (adapterHolder[0] != null) {
                 adapterHolder[0].syncFrom(records);
             }
         };
+
+        exportJsonBtn.setOnClickListener(v -> { dialog.dismiss(); listener.onExportJsonRequested(); });
+        importJsonBtn.setOnClickListener(v -> { dialog.dismiss(); listener.onImportJsonRequested(); });
 
         adapterHolder[0] = new HistoryAdapter(context, records, new HistoryAdapter.ItemAction() {
             @Override
@@ -195,6 +213,19 @@ public final class PatchHistoryDialog {
             revBtn.setOnClickListener(v -> action.onRevert(rec));
             return row;
         }
+    }
+
+    private static Button makeBarButton(Context c, String label, int bgColor) {
+        Button b = new Button(c);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        b.setTextColor(0xFFFFFFFF);
+        b.setBackgroundColor(bgColor);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setPadding(dp(c, 10), dp(c, 6), dp(c, 10), dp(c, 6));
+        return b;
     }
 
     private static LinearLayout.LayoutParams matchWrap() {
