@@ -30,6 +30,7 @@ public final class MainUiLayout {
     public final Button nextButton;
     public final Button undoButton;
     public final Button elfButton;
+    public final Button metadataButton;
     public final HorizontalScrollView hexScrollView;
     public final ListView hexListView;
 
@@ -68,11 +69,13 @@ public final class MainUiLayout {
         nextButton = makeButton(context, "Next", 0xFF21262D);
         undoButton = makeButton(context, "Undo", 0xFF21262D);
         elfButton = makeButton(context, "ELF/ARM64", 0xFF21262D);
+        metadataButton = makeButton(context, "Metadata", 0xFF21262D);
         actionRow.addView(goToButton);
         addWithLeftMargin(context, actionRow, searchButton, 6);
         addWithLeftMargin(context, actionRow, nextButton, 6);
         addWithLeftMargin(context, actionRow, undoButton, 6);
         addWithLeftMargin(context, actionRow, elfButton, 6);
+        addWithLeftMargin(context, actionRow, metadataButton, 6);
         actionScroll.addView(actionRow);
         root.addView(actionScroll, matchWrap());
 

@@ -17,23 +17,21 @@ import java.io.File;
 import java.io.IOException;
 import java.util.Locale;
 
-public class MainActivity extends Activity {
+public class MainActivity extends Activity implements ToolsController.Host {
 
     private static final int REQUEST_OPEN_DOCUMENT = 1001;
     private static final int REQUEST_CREATE_DOCUMENT = 1002;
+    private static final int REQUEST_EXPORT_DUMP = 1003;
 
     private MainUiLayout ui;
     private final FileCacheCopier copier = new FileCacheCopier();
     private final FileSaveManager saveManager = new FileSaveManager();
     private final SearchController searchController = new SearchController();
-    private final Elf64Parser elfParser = new Elf64Parser();
+    private final ToolsController toolsController = new ToolsController();
     private final PatchSession patchSession = new PatchSession();
 
     private PagedFileReader reader;
     private HexAdapter hexAdapter;
-    private Elf64Info cachedElfInfo;
-    private String cachedElfError;
-    private boolean elfParsedForFile = false;
     private Uri currentSourceUri;
     private String currentDisplayName = "binary.bin";
     private float lastTapX = -1f;
@@ -55,7 +53,10 @@ public class MainActivity extends Activity {
         ui.searchButton.setOnClickListener(v -> startSearch(false));
         ui.nextButton.setOnClickListener(v -> startSearch(true));
         ui.undoButton.setOnClickListener(v -> performUndo());
-        ui.elfButton.setOnClickListener(v -> openElfArm64Dialog());
+        ui.elfButton.setOnClickListener(v ->
+                toolsController.openElfArm64(this, reader, patchSession, topVisibleOffset, this));
+        ui.metadataButton.setOnClickListener(v ->
+                toolsController.openMetadataDumper(this, reader, currentDisplayName, REQUEST_EXPORT_DUMP, this));
 
         ui.hexListView.setOnTouchListener((v, event) -> {
             if (event.getAction() == MotionEvent.ACTION_DOWN) lastTapX = event.getX();
@@ -100,6 +101,7 @@ public class MainActivity extends Activity {
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         if (requestCode == REQUEST_OPEN_DOCUMENT) importUri(data.getData());
         else if (requestCode == REQUEST_CREATE_DOCUMENT) saveToUri(data.getData());
+        else if (requestCode == REQUEST_EXPORT_DUMP) toolsController.exportDumpToUri(this, data.getData(), this);
     }
 
     private void importUri(Uri uri) {
@@ -120,7 +122,7 @@ public class MainActivity extends Activity {
             @Override public void onError(String message) {
                 if (isFinished()) return;
                 setBusy(false, "");
-                toast(message);
+                onToast(message);
             }
         });
     }
@@ -129,9 +131,7 @@ public class MainActivity extends Activity {
         closeReader();
         patchSession.clear();
         searchController.reset();
-        cachedElfInfo = null;
-        cachedElfError = null;
-        elfParsedForFile = false;
+        toolsController.resetForNewFile();
         currentDisplayName = displayName;
         try {
             reader = new PagedFileReader(cachedFile);
@@ -146,7 +146,7 @@ public class MainActivity extends Activity {
             refreshHeaderInfo();
             updateActionStates();
         } catch (IOException e) {
-            toast("Open failed: " + e.getMessage());
+            onToast("Open failed: " + e.getMessage());
         }
     }
 
@@ -157,7 +157,7 @@ public class MainActivity extends Activity {
         long offset = (long) position * HexAdapter.BYTES_PER_ROW + byteIdx;
         if (offset >= reader.getFileSize()) return;
         Byte orig = reader.getByteFromCache(offset);
-        if (orig == null) { toast("Loading page, tap again"); return; }
+        if (orig == null) { onToast("Loading page, tap again"); return; }
         Byte edited = patchSession.getEditedByte(offset);
         byte current = (edited != null) ? edited : orig;
         HexDialogs.showEditByteDialog(this, offset, current, (off, newVal) -> {
@@ -165,8 +165,7 @@ public class MainActivity extends Activity {
             if (base != null) {
                 patchSession.setByte(off, base, newVal);
                 hexAdapter.notifyDataSetChanged();
-                refreshHeaderInfo();
-                updateActionStates();
+                onPatchApplied();
             }
         });
     }
@@ -177,8 +176,7 @@ public class MainActivity extends Activity {
         int row = (int) Math.min(reverted.offset / HexAdapter.BYTES_PER_ROW, Integer.MAX_VALUE);
         hexAdapter.setHighlightedRow(row);
         ui.hexListView.setSelection(row);
-        refreshHeaderInfo();
-        updateActionStates();
+        onPatchApplied();
     }
 
     private void saveToUri(Uri destUri) {
@@ -190,12 +188,12 @@ public class MainActivity extends Activity {
                     @Override public void onSuccess(String backupName) {
                         if (isFinished()) return;
                         setBusy(false, "");
-                        toast("Saved! Auto-backup: " + backupName);
+                        onToast("Saved! Auto-backup: " + backupName);
                     }
                     @Override public void onError(String message) {
                         if (isFinished()) return;
                         setBusy(false, "");
-                        toast(message);
+                        onToast(message);
                     }
                 });
     }
@@ -205,9 +203,8 @@ public class MainActivity extends Activity {
         HexDialogs.showGoToDialog(this, raw -> {
             if (raw.isEmpty()) return;
             String hex = (raw.startsWith("0x") || raw.startsWith("0X")) ? raw.substring(2) : raw;
-            try {
-                jumpToOffset(Long.parseLong(hex, 16), -1L, 0);
-            } catch (NumberFormatException e) { toast("Invalid hex offset"); }
+            try { onJumpToOffset(Long.parseLong(hex, 16), -1L, 0); }
+            catch (NumberFormatException e) { onToast("Invalid hex offset"); }
         });
     }
 
@@ -217,54 +214,43 @@ public class MainActivity extends Activity {
             @Override public void onSearchBusy(boolean busy, String message) { if (!isFinished()) setBusy(busy, message); }
             @Override public void onSearchMatch(long off, int len) {
                 if (isFinished()) return;
-                jumpToOffset(off, off, len);
+                onJumpToOffset(off, off, len);
                 updateActionStates();
             }
-            @Override public void onSearchMessage(String message) { if (!isFinished()) toast(message); }
+            @Override public void onSearchMessage(String message) { if (!isFinished()) onToast(message); }
         };
         if (next) searchController.findNext(this, reader.getFile(), topVisibleOffset, patchSession, host);
         else searchController.promptSearch(this, reader.getFile(), patchSession, host);
     }
 
-    private void openElfArm64Dialog() {
-        if (reader == null) return;
-        if (elfParsedForFile) { showElfDialogNow(); return; }
-        setBusy(true, "Parsing ELF64 headers...");
-        elfParser.parseAsync(reader.getFile(), new Elf64Parser.Callback() {
-            @Override public void onSuccess(Elf64Info info) {
-                if (isFinished()) return;
-                elfParsedForFile = true; cachedElfInfo = info; cachedElfError = null;
-                setBusy(false, ""); showElfDialogNow();
-            }
-            @Override public void onError(String message) {
-                if (isFinished()) return;
-                elfParsedForFile = true; cachedElfInfo = null; cachedElfError = message;
-                setBusy(false, ""); showElfDialogNow();
-            }
-        });
-    }
-
-    private void showElfDialogNow() {
-        ElfArm64Dialog.show(this, reader, patchSession, cachedElfInfo, cachedElfError,
-                topVisibleOffset, new ElfArm64Dialog.Host() {
-                    @Override public void onJumpToFileOffset(long fileOffset) {
-                        jumpToOffset(fileOffset, fileOffset, 1);
-                    }
-                    @Override public void onPatchApplied(long fileOffset, int length, String label) {
-                        jumpToOffset(fileOffset, fileOffset, length);
-                        refreshHeaderInfo();
-                        updateActionStates();
-                    }
-                });
-    }
-
-    private void jumpToOffset(long offset, long matchStart, int matchLen) {
-        if (reader == null || offset < 0 || offset >= reader.getFileSize()) { toast("Offset out of range"); return; }
+    @Override
+    public void onJumpToOffset(long offset, long matchStart, int matchLen) {
+        if (reader == null || offset < 0 || offset >= reader.getFileSize()) { onToast("Offset out of range"); return; }
         int row = (int) Math.min(offset / HexAdapter.BYTES_PER_ROW, Integer.MAX_VALUE);
         hexAdapter.setSearchHighlight(matchStart, matchLen);
         hexAdapter.setHighlightedRow(row);
         ui.hexListView.setSelection(row);
         ui.offsetStatusText.setText(String.format(Locale.US, "Offset: 0x%08X (%d)", offset, offset));
+    }
+
+    @Override public void onPatchApplied() { refreshHeaderInfo(); updateActionStates(); }
+    @Override public boolean isFinished() { return isFinishing() || isDestroyed(); }
+    @Override public void onToast(String msg) { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show(); }
+
+    @Override
+    public void setBusy(boolean busy, String msg) {
+        ui.loadingBar.setVisibility(busy ? View.VISIBLE : View.GONE);
+        ui.loadingText.setText(msg);
+        ui.openButton.setEnabled(!busy);
+        if (busy) {
+            ui.saveButton.setEnabled(false);
+            ui.searchButton.setEnabled(false);
+            ui.nextButton.setEnabled(false);
+            ui.elfButton.setEnabled(false);
+            ui.metadataButton.setEnabled(false);
+        } else {
+            updateActionStates();
+        }
     }
 
     private void refreshHeaderInfo() {
@@ -282,22 +268,9 @@ public class MainActivity extends Activity {
         ui.searchButton.setEnabled(hasFile);
         ui.nextButton.setEnabled(hasFile && searchController.hasActivePattern());
         ui.elfButton.setEnabled(hasFile);
+        ui.metadataButton.setEnabled(hasFile);
         ui.undoButton.setEnabled(patchSession.canUndo());
         ui.undoButton.setText(patchSession.canUndo() ? "Undo (" + patchSession.getUndoCount() + ")" : "Undo");
-    }
-
-    private void setBusy(boolean busy, String msg) {
-        ui.loadingBar.setVisibility(busy ? View.VISIBLE : View.GONE);
-        ui.loadingText.setText(msg);
-        ui.openButton.setEnabled(!busy);
-        if (busy) {
-            ui.saveButton.setEnabled(false);
-            ui.searchButton.setEnabled(false);
-            ui.nextButton.setEnabled(false);
-            ui.elfButton.setEnabled(false);
-        } else {
-            updateActionStates();
-        }
     }
 
     private static String buildPatchedName(String name) {
@@ -305,8 +278,6 @@ public class MainActivity extends Activity {
         return (dot > 0) ? name.substring(0, dot) + "_patched" + name.substring(dot) : name + "_patched";
     }
 
-    private boolean isFinished() { return isFinishing() || isDestroyed(); }
-    private void toast(String msg) { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show(); }
     private void closeReader() { if (reader != null) { reader.close(); reader = null; } }
 
     @Override
@@ -315,7 +286,7 @@ public class MainActivity extends Activity {
         copier.shutdown();
         saveManager.shutdown();
         searchController.shutdown();
-        elfParser.shutdown();
+        toolsController.shutdown();
         closeReader();
     }
 }
