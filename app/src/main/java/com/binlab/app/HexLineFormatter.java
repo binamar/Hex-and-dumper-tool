@@ -1,0 +1,73 @@
+package com.binlab.app;
+
+import java.util.Locale;
+
+public final class HexLineFormatter {
+
+    private static final char[] HEX_CHARS = "0123456789ABCDEF".toCharArray();
+
+    private HexLineFormatter() {
+    }
+
+    public static int computeOffsetHexDigits(long fileSize) {
+        if (fileSize <= 0xFFFFFFFFL) {
+            return 8;
+        }
+        return Math.max(8, Long.toHexString(fileSize - 1).length());
+    }
+
+    public static String formatOffset(long offset, int hexDigits) {
+        return String.format(Locale.US, "%0" + hexDigits + "X", offset);
+    }
+
+    public static String formatLine(
+            long lineOffset,
+            byte[] pageData,
+            int pageOffset,
+            int availableBytes,
+            int offsetDigits
+    ) {
+        StringBuilder sb = new StringBuilder(offsetDigits + 70);
+        sb.append(formatOffset(lineOffset, offsetDigits));
+        sb.append("  ");
+
+        for (int i = 0; i < 16; i++) {
+            if (i == 8) {
+                sb.append(' ');
+            }
+            if (i < availableBytes) {
+                int b = pageData[pageOffset + i] & 0xFF;
+                sb.append(HEX_CHARS[b >>> 4]);
+                sb.append(HEX_CHARS[b & 0x0F]);
+                sb.append(' ');
+            } else {
+                sb.append("   ");
+            }
+        }
+
+        sb.append(" |");
+        for (int i = 0; i < 16; i++) {
+            if (i < availableBytes) {
+                int b = pageData[pageOffset + i] & 0xFF;
+                sb.append((b >= 0x20 && b <= 0x7E) ? (char) b : '.');
+            } else {
+                sb.append(' ');
+            }
+        }
+        sb.append('|');
+        return sb.toString();
+    }
+
+    public static String formatSize(long bytes) {
+        if (bytes < 1024L) {
+            return bytes + " B";
+        }
+        if (bytes < 1024L * 1024L) {
+            return String.format(Locale.US, "%.1f KB (%,d B)", bytes / 1024.0, bytes);
+        }
+        if (bytes < 1024L * 1024L * 1024L) {
+            return String.format(Locale.US, "%.2f MB (%,d B)", bytes / (1024.0 * 1024.0), bytes);
+        }
+        return String.format(Locale.US, "%.2f GB (%,d B)", bytes / (1024.0 * 1024.0 * 1024.0), bytes);
+    }
+}

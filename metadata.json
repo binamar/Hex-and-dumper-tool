@@ -1,0 +1,6 @@
+{
+  "name": "BinLab",
+  "description": "Android binary hex viewer, IL2CPP metadata dumper, and UnityFS bundle inspector.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
