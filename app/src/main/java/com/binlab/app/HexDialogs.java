@@ -27,7 +27,7 @@ public final class HexDialogs {
     }
 
     public interface SearchListener {
-        void onSearchRequested(String query, boolean isHexMode, boolean ignoreCase);
+        void onSearchRequested(String query, boolean isHexMode, boolean ignoreCase, boolean findAll);
     }
 
     private HexDialogs() {
@@ -60,7 +60,9 @@ public final class HexDialogs {
             final long offset,
             byte currentByte,
             final ByteEditListener listener,
-            final Runnable onBookmarkRequested
+            final Runnable onBookmarkRequested,
+            final Runnable onAssignCharRequested,
+            final Runnable onInspectRequested
     ) {
         int unsigned = currentByte & 0xFF;
         String ascii = (unsigned >= 0x20 && unsigned <= 0x7E) ? String.valueOf((char) unsigned) : ".";
@@ -91,7 +93,37 @@ public final class HexDialogs {
         noteInput.setSingleLine(true);
         box.addView(noteInput, matchWrap());
 
-        new AlertDialog.Builder(context)
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        LinearLayout extraRow = new LinearLayout(context);
+        extraRow.setOrientation(LinearLayout.HORIZONTAL);
+        android.widget.Button assignBtn = new android.widget.Button(context);
+        assignBtn.setText("Assign character");
+        assignBtn.setAllCaps(false);
+        assignBtn.setTextColor(0xFFFFFFFF);
+        assignBtn.setBackgroundColor(0xFF30363D);
+        assignBtn.setOnClickListener(v -> {
+            if (dlgRef[0] != null) dlgRef[0].dismiss();
+            if (onAssignCharRequested != null) onAssignCharRequested.run();
+        });
+        android.widget.Button inspectBtn = new android.widget.Button(context);
+        inspectBtn.setText("Inspect bytes");
+        inspectBtn.setAllCaps(false);
+        inspectBtn.setTextColor(0xFFFFFFFF);
+        inspectBtn.setBackgroundColor(0xFF1F6FEB);
+        inspectBtn.setOnClickListener(v -> {
+            if (dlgRef[0] != null) dlgRef[0].dismiss();
+            if (onInspectRequested != null) onInspectRequested.run();
+        });
+        LinearLayout.LayoutParams halfLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        extraRow.addView(assignBtn, halfLp);
+        LinearLayout.LayoutParams halfRightLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        halfRightLp.leftMargin = dp(context, 8);
+        extraRow.addView(inspectBtn, halfRightLp);
+        LinearLayout.LayoutParams btnLp = matchWrap();
+        btnLp.topMargin = dp(context, 8);
+        box.addView(extraRow, btnLp);
+
+        dlgRef[0] = new AlertDialog.Builder(context)
                 .setTitle("Edit Byte")
                 .setView(box)
                 .setPositiveButton("Apply", new DialogInterface.OnClickListener() {
@@ -119,7 +151,8 @@ public final class HexDialogs {
                     if (onBookmarkRequested != null) onBookmarkRequested.run();
                 })
                 .setNegativeButton("Cancel", null)
-                .show();
+                .create();
+        dlgRef[0].show();
     }
 
     public static void showSearchDialog(
@@ -163,16 +196,18 @@ public final class HexDialogs {
         new AlertDialog.Builder(context)
                 .setTitle("Search File")
                 .setView(box)
-                .setPositiveButton("Find", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        listener.onSearchRequested(
-                                input.getText().toString(),
-                                hexRadio.isChecked(),
-                                ignoreCaseBox.isChecked()
-                        );
-                    }
-                })
+                .setPositiveButton("Find Next", (dialog, which) -> listener.onSearchRequested(
+                        input.getText().toString(),
+                        hexRadio.isChecked(),
+                        ignoreCaseBox.isChecked(),
+                        false
+                ))
+                .setNeutralButton("Find All (Filter)", (dialog, which) -> listener.onSearchRequested(
+                        input.getText().toString(),
+                        hexRadio.isChecked(),
+                        ignoreCaseBox.isChecked(),
+                        true
+                ))
                 .setNegativeButton("Cancel", null)
                 .show();
     }

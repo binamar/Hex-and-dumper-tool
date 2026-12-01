@@ -34,6 +34,7 @@ public final class HexAdapter extends BaseAdapter {
     private long highlightedRow = -1L;
     private long searchHighlightStart = -1L;
     private int searchHighlightLen = 0;
+    private CharTable activeTable;
 
     public HexAdapter(Context context, PagedFileReader reader, PatchSession patchSession, int rowWidthPx) {
         this.reader = reader;
@@ -62,6 +63,11 @@ public final class HexAdapter extends BaseAdapter {
     public void setSearchHighlight(long startOffset, int length) {
         this.searchHighlightStart = startOffset;
         this.searchHighlightLen = length;
+        notifyDataSetChanged();
+    }
+
+    public void setCharTable(CharTable table) {
+        this.activeTable = table;
         notifyDataSetChanged();
     }
 
@@ -148,7 +154,7 @@ public final class HexAdapter extends BaseAdapter {
             }
         }
 
-        String line = HexLineFormatter.formatLine(lineOffset, rowScratch, 0, available, offsetDigits);
+        String line = HexLineFormatter.formatLine(lineOffset, rowScratch, 0, available, offsetDigits, activeTable);
         tv.setTextColor(0xFFE6EDF3);
 
         if (dirtyMask == 0 && matchMask == 0) {

@@ -126,15 +126,13 @@ public final class StringsDialog {
         searchInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         root.addView(searchInput, matchWrap());
 
+        final SearchFilterCriteria filterCriteria = new SearchFilterCriteria();
         final TextView countView = new TextView(context);
         countView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         countView.setTextColor(0xFF8B949E);
-        root.addView(countView, matchWrap());
 
         final ListView listView = new ListView(context);
         listView.setFastScrollEnabled(true);
-        root.addView(listView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 310)));
 
         final AlertDialog dialog = new AlertDialog.Builder(context)
                 .setTitle("Extracted Strings")
@@ -142,7 +140,7 @@ public final class StringsDialog {
                 .setNegativeButton("Close", null)
                 .create();
 
-        final StringsAdapter adapter = new StringsAdapter(context, result.previewItems, countView,
+        final StringsAdapter adapter = new StringsAdapter(context, result.previewItems, filterCriteria, countView,
                 new StringsAdapter.RowAction() {
                     @Override public void onJump(ExtractedString item) {
                         dialog.dismiss();
@@ -152,6 +150,11 @@ public final class StringsDialog {
                         listener.onBookmarkRequested(item);
                     }
                 });
+        SearchFilterBar filterBar = new SearchFilterBar(context, filterCriteria, adapter::refilter);
+        root.addView(filterBar.root, matchWrap());
+        root.addView(countView, matchWrap());
+        root.addView(listView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 285)));
         listView.setAdapter(adapter);
 
         searchInput.addTextChangedListener(new TextWatcher() {
@@ -176,22 +179,33 @@ public final class StringsDialog {
         private final Context context;
         private final List<ExtractedString> all;
         private final List<ExtractedString> filtered = new ArrayList<>();
+        private final SearchFilterCriteria criteria;
         private final TextView countView;
         private final RowAction action;
+        private String currentQuery = "";
 
-        StringsAdapter(Context context, List<ExtractedString> all, TextView countView, RowAction action) {
+        StringsAdapter(Context context, List<ExtractedString> all, SearchFilterCriteria criteria,
+                       TextView countView, RowAction action) {
             this.context = context;
             this.all = all;
+            this.criteria = criteria;
             this.countView = countView;
             this.action = action;
             filter("");
         }
 
+        void refilter() {
+            filter(currentQuery);
+        }
+
         void filter(String query) {
-            String needle = (query == null) ? "" : query.trim().toLowerCase(Locale.US);
+            currentQuery = (query == null) ? "" : query;
+            String needle = currentQuery.trim().toLowerCase(Locale.US);
             filtered.clear();
             for (ExtractedString item : all) {
-                if (needle.isEmpty() || item.text.toLowerCase(Locale.US).contains(needle)) {
+                boolean matchesQuery = needle.isEmpty() || item.text.toLowerCase(Locale.US).contains(needle);
+                boolean isNum = SearchFilterCriteria.isNumericToken(item.text);
+                if (matchesQuery && criteria.matches(item.offset, item.text.length(), isNum, !isNum, item.text)) {
                     filtered.add(item);
                 }
             }

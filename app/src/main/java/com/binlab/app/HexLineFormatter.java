@@ -57,6 +57,17 @@ public final class HexLineFormatter {
             int availableBytes,
             int offsetDigits
     ) {
+        return formatLine(lineOffset, pageData, pageOffset, availableBytes, offsetDigits, null);
+    }
+
+    public static String formatLine(
+            long lineOffset,
+            byte[] pageData,
+            int pageOffset,
+            int availableBytes,
+            int offsetDigits,
+            CharTable activeTable
+    ) {
         StringBuilder sb = new StringBuilder(offsetDigits + 70);
         sb.append(formatOffset(lineOffset, offsetDigits));
         sb.append("  ");
@@ -79,7 +90,11 @@ public final class HexLineFormatter {
         for (int i = 0; i < 16; i++) {
             if (i < availableBytes) {
                 int b = pageData[pageOffset + i] & 0xFF;
-                sb.append((b >= 0x20 && b <= 0x7E) ? (char) b : '.');
+                if (activeTable != null) {
+                    sb.append(activeTable.mapByte(b));
+                } else {
+                    sb.append((b >= 0x20 && b <= 0x7E) ? (char) b : '.');
+                }
             } else {
                 sb.append(' ');
             }

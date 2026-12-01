@@ -1,8 +1,10 @@
 package com.binlab.app;
 
+import android.app.Activity;
 import android.content.Context;
 
 import java.io.File;
+import java.util.Locale;
 
 public final class SearchController {
 
@@ -14,6 +16,8 @@ public final class SearchController {
     }
 
     private final PagedFileSearcher searcher = new PagedFileSearcher();
+    private final SearchAllEngine allEngine = new SearchAllEngine();
+    private final SearchFilterCriteria filterCriteria = new SearchFilterCriteria();
     private String lastQuery = "";
     private boolean lastHexMode = true;
     private boolean lastIgnoreCase = false;
@@ -22,6 +26,8 @@ public final class SearchController {
 
     public void reset() {
         searcher.cancelCurrent();
+        allEngine.cancelCurrent();
+        filterCriteria.clear();
         lastPattern = null;
         lastMatchOffset = -1L;
     }
@@ -30,8 +36,8 @@ public final class SearchController {
         return lastPattern != null;
     }
 
-    public void promptSearch(Context context, final File file, final PatchSession patchSession, final Host host) {
-        HexDialogs.showSearchDialog(context, lastQuery, lastHexMode, lastIgnoreCase, (q, hexMode, ignoreCase) -> {
+    public void promptSearch(final Context context, final File file, final PatchSession patchSession, final Host host) {
+        HexDialogs.showSearchDialog(context, lastQuery, lastHexMode, lastIgnoreCase, (q, hexMode, ignoreCase, findAll) -> {
             byte[] pat = hexMode ? PagedFileSearcher.parseHexPattern(q) : PagedFileSearcher.parseTextPattern(q);
             if (pat == null) {
                 host.onSearchError("Invalid Search Pattern",
@@ -43,7 +49,11 @@ public final class SearchController {
             lastIgnoreCase = ignoreCase;
             lastPattern = pat;
             lastMatchOffset = -1L;
-            runFrom(file, 0L, patchSession, host);
+            if (findAll) {
+                runFindAll(context, file, patchSession, host);
+            } else {
+                runFrom(file, 0L, patchSession, host);
+            }
         });
     }
 
@@ -56,10 +66,47 @@ public final class SearchController {
         runFrom(file, start, patchSession, host);
     }
 
+    private void runFindAll(final Context context, final File file, final PatchSession patchSession, final Host host) {
+        if (file == null || lastPattern == null) return;
+        host.onSearchBusy(true, "Finding all matches...");
+        allEngine.searchAllAsync(file, lastQuery, lastHexMode, lastPattern, !lastHexMode && lastIgnoreCase,
+                patchSession.snapshotEdits(), new SearchAllEngine.Callback() {
+                    @Override public void onProgress(long scanned, long total, int matchCount) {
+                        host.onSearchBusy(true, String.format(Locale.US, "Searching (%d): %s / %s",
+                                matchCount, HexLineFormatter.formatSize(scanned), HexLineFormatter.formatSize(total)));
+                    }
+
+                    @Override public void onComplete(SearchAllEngine.Result result) {
+                        host.onSearchBusy(false, "");
+                        if (context instanceof Activity) {
+                            Activity act = (Activity) context;
+                            if (act.isFinishing() || act.isDestroyed()) return;
+                        }
+                        if (result.items.isEmpty()) {
+                            host.onSearchMessage("Pattern not found.");
+                            return;
+                        }
+                        SearchResultsDialog.show(context, result, filterCriteria, new SearchResultsDialog.Listener() {
+                            @Override public void onJumpToMatch(SearchMatchItem item) {
+                                lastMatchOffset = item.offset;
+                                host.onSearchMatch(item.offset, item.matchLength);
+                            }
+
+                            @Override public void onNewSearch() {
+                                promptSearch(context, file, patchSession, host);
+                            }
+                        });
+                    }
+
+                    @Override public void onError(String message) {
+                        host.onSearchBusy(false, "");
+                        host.onSearchError("Search Error", message);
+                    }
+                });
+    }
+
     private void runFrom(File file, long startOffset, PatchSession patchSession, final Host host) {
-        if (file == null || lastPattern == null) {
-            return;
-        }
+        if (file == null || lastPattern == null) return;
         host.onSearchBusy(true, "Searching...");
         searcher.searchAsync(file, startOffset, lastPattern,
                 !lastHexMode && lastIgnoreCase, patchSession.snapshotEdits(),
@@ -93,5 +140,6 @@ public final class SearchController {
 
     public void shutdown() {
         searcher.shutdown();
+        allEngine.shutdown();
     }
 }

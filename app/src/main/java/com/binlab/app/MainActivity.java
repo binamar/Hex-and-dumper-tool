@@ -7,19 +7,11 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
-import android.view.MotionEvent;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.AbsListView;
-import android.widget.FrameLayout;
-import android.widget.Toast;
+import android.view.*; import android.widget.*;
+import java.io.*; import java.util.Locale;
 
-import java.io.File;
-import java.io.IOException;
-import java.util.Locale;
-
-public class MainActivity extends Activity implements ToolsController.Host,
-        PatchHistoryController.Host, FileDiffController.Host, StringsController.Host, BookmarkController.Host {
+public class MainActivity extends Activity implements ToolsController.Host, PatchHistoryController.Host,
+        FileDiffController.Host, StringsController.Host, BookmarkController.Host, HexExtrasCoordinator.Host {
 
     private static final int REQUEST_OPEN_DOCUMENT = 1001, REQUEST_CREATE_DOCUMENT = 1002;
     private static final int REQUEST_EXPORT_DUMP = 1003, REQUEST_EXTRACT_BUNDLE = 1004;
@@ -34,6 +26,7 @@ public class MainActivity extends Activity implements ToolsController.Host,
     private final FileDiffController diffController = new FileDiffController();
     private final StringsController stringsController = new StringsController();
     private final BookmarkController bookmarkController = new BookmarkController();
+    private final HexExtrasCoordinator extras = new HexExtrasCoordinator();
     private final PatchSession patchSession = new PatchSession();
 
     private PagedFileReader reader;
@@ -49,6 +42,7 @@ public class MainActivity extends Activity implements ToolsController.Host,
         super.onCreate(savedInstanceState);
         ui = new MainUiLayout(this);
         setContentView(ui.root);
+        extras.init(this, this);
         wireListeners();
         updateActionStates();
     }
@@ -59,6 +53,8 @@ public class MainActivity extends Activity implements ToolsController.Host,
         ui.goToButton.setOnClickListener(v -> promptGoTo());
         ui.searchButton.setOnClickListener(v -> startSearch(false));
         ui.nextButton.setOnClickListener(v -> startSearch(true));
+        ui.relSearchButton.setOnClickListener(v -> extras.openRelativeSearch(this, reader, patchSession, this));
+        ui.inspectButton.setOnClickListener(v -> extras.openInspector(this, reader, patchSession, topVisibleOffset, this));
         ui.undoButton.setOnClickListener(v -> performUndo());
         ui.historyButton.setOnClickListener(v -> historyController.openHistory(
                 this, reader, patchSession, REQUEST_EXPORT_PATCHES, REQUEST_IMPORT_PATCHES, this));
@@ -67,6 +63,7 @@ public class MainActivity extends Activity implements ToolsController.Host,
         ui.bundleButton.setOnClickListener(v -> toolsController.openUnityFsInspector(this, reader, REQUEST_EXTRACT_BUNDLE, this));
         ui.diffButton.setOnClickListener(v -> diffController.openDiff(this, reader, currentDisplayName, this));
         ui.stringsButton.setOnClickListener(v -> stringsController.openStrings(this, reader, currentDisplayName, this));
+        ui.tableButton.setOnClickListener(v -> extras.openTables(this, this));
         ui.bookmarkAddButton.setOnClickListener(v -> onBookmarkRequested("", topVisibleOffset, "Hex view offset"));
         ui.bookmarksButton.setOnClickListener(v -> bookmarkController.openBookmarks(this, reader, this));
 
@@ -119,7 +116,10 @@ public class MainActivity extends Activity implements ToolsController.Host,
         else if (requestCode == REQUEST_EXTRACT_BUNDLE) toolsController.extractBundleNodeToUri(this, reader, data.getData(), this);
         else if (requestCode == REQUEST_EXPORT_PATCHES) historyController.exportJsonToUri(this, data.getData(), this);
         else if (requestCode == REQUEST_IMPORT_PATCHES) historyController.importJsonFromUri(this, reader, patchSession, data.getData(), this);
-        else if (!diffController.handleActivityResult(this, requestCode, data, this)) stringsController.handleActivityResult(this, requestCode, data, this);
+        else if (!diffController.handleActivityResult(this, requestCode, data, this)
+                && !stringsController.handleActivityResult(this, requestCode, data, this)) {
+            extras.handleActivityResult(this, requestCode, data, this);
+        }
     }
 
     private void importUri(Uri uri) {
@@ -153,6 +153,7 @@ public class MainActivity extends Activity implements ToolsController.Host,
             reader = new PagedFileReader(cachedFile);
             int rowWidth = MainUiLayout.computeRowWidthPx(this);
             hexAdapter = new HexAdapter(this, reader, patchSession, rowWidth);
+            hexAdapter.setCharTable(extras.getActiveTable());
             ui.hexListView.setLayoutParams(new FrameLayout.LayoutParams(rowWidth, ViewGroup.LayoutParams.MATCH_PARENT));
             ui.hexListView.setAdapter(hexAdapter);
             ui.emptyText.setVisibility(View.GONE);
@@ -184,7 +185,9 @@ public class MainActivity extends Activity implements ToolsController.Host,
                 historyController.recordPatch(this, off, new byte[]{current}, new byte[]{newVal},
                         note.isEmpty() ? "Hex byte edit" : note, this);
             }
-        }, () -> onBookmarkRequested("", offset, "Hex byte offset"));
+        }, () -> onBookmarkRequested("", offset, "Hex byte offset"),
+                () -> extras.assignByteCharacter(this, current & 0xFF, this),
+                () -> extras.openInspector(this, reader, patchSession, offset, this));
     }
 
     private void performUndo() {
@@ -257,6 +260,9 @@ public class MainActivity extends Activity implements ToolsController.Host,
         updateActionStates();
     }
 
+    @Override public void onTableChanged(CharTable activeTable) {
+        if (hexAdapter != null) { hexAdapter.setCharTable(activeTable); ui.hexListView.invalidateViews(); }
+    }
     @Override public void onBookmarkRequested(String name, long off, String note) { bookmarkController.promptAddBookmark(this, name, off, note, this); }
     @Override public void onBookmarksChanged() { updateActionStates(); }
     @Override public boolean isFinished() { return isFinishing() || isDestroyed(); }
@@ -281,11 +287,10 @@ public class MainActivity extends Activity implements ToolsController.Host,
 
     private void closeReader() { if (reader != null) { reader.close(); reader = null; } }
 
-    @Override
-    protected void onDestroy() {
+    @Override protected void onDestroy() {
         super.onDestroy();
         copier.shutdown(); saveManager.shutdown(); searchController.shutdown(); toolsController.shutdown();
-        historyController.shutdown(); diffController.shutdown(); stringsController.shutdown(); bookmarkController.shutdown();
-        closeReader();
+        historyController.shutdown(); diffController.shutdown(); stringsController.shutdown();
+        bookmarkController.shutdown(); extras.shutdown(); closeReader();
     }
 }
