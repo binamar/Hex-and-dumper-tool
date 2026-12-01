@@ -1,11 +1,11 @@
 package com.binlab.app;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 
 import java.io.File;
+import java.util.List;
 
 public final class ToolsController {
 
@@ -18,6 +18,7 @@ public final class ToolsController {
     }
 
     private final Elf64Parser elfParser = new Elf64Parser();
+    private final Elf64SymbolParser elfSymbolParser = new Elf64SymbolParser();
     private final MetadataDumper metadataDumper = new MetadataDumper();
     private final UnityFsParser unityFsParser = new UnityFsParser();
     private final UnityFsExtractor unityFsExtractor = new UnityFsExtractor();
@@ -65,16 +66,17 @@ public final class ToolsController {
                 cachedElfInfo = null;
                 cachedElfError = message;
                 host.setBusy(false, "");
-                showElfDialog(activity, reader, patchSession, topOffset, host);
+                ErrorScreen.show(activity, "ELF64 Parse Error", message,
+                        "Open a 64-bit ELF binary such as arm64-v8a libil2cpp.so.");
             }
         });
     }
 
     private void showElfDialog(
-            Activity activity,
-            PagedFileReader reader,
-            PatchSession patchSession,
-            long topOffset,
+            final Activity activity,
+            final PagedFileReader reader,
+            final PatchSession patchSession,
+            final long topOffset,
             final Host host
     ) {
         ElfArm64Dialog.show(activity, reader, patchSession, cachedElfInfo, cachedElfError,
@@ -86,7 +88,31 @@ public final class ToolsController {
                         host.onJumpToOffset(fileOffset, fileOffset, length);
                         host.onPatchApplied();
                     }
+                    @Override public void onBrowseSymbols() {
+                        openElfSymbols(activity, reader, host);
+                    }
                 });
+    }
+
+    private void openElfSymbols(final Activity activity, PagedFileReader reader, final Host host) {
+        if (cachedElfInfo == null) return;
+        host.setBusy(true, "Reading ELF64 symbols...");
+        elfSymbolParser.parseAsync(reader.getFile(), cachedElfInfo, new Elf64SymbolParser.Callback() {
+            @Override public void onSuccess(List<Elf64Symbol> symbols) {
+                if (host.isFinished()) return;
+                host.setBusy(false, "");
+                ElfSymbolsDialog.show(activity, symbols, sym -> {
+                    host.onJumpToOffset(sym.fileOffset, sym.fileOffset, 4);
+                    host.onToast("Jumped to " + sym.name);
+                });
+            }
+            @Override public void onError(String message) {
+                if (host.isFinished()) return;
+                host.setBusy(false, "");
+                ErrorScreen.show(activity, "ELF64 Symbols Error", message,
+                        "Stripped binaries without .dynsym/.symtab may have no function symbols.");
+            }
+        });
     }
 
     public void openMetadataDumper(
@@ -112,21 +138,21 @@ public final class ToolsController {
                     intent.setType("text/plain");
                     intent.putExtra(Intent.EXTRA_TITLE, s.dumpFile.getName());
                     activity.startActivityForResult(intent, exportRequestCode);
+                }, offset -> {
+                    host.onJumpToOffset(offset, offset, 4);
+                    host.onToast(String.format("Jumped to 0x%X", offset));
                 });
             }
             @Override public void onError(String message) {
                 if (host.isFinished()) return;
                 host.setBusy(false, "");
-                new AlertDialog.Builder(activity)
-                        .setTitle("Metadata Reader")
-                        .setMessage(message)
-                        .setPositiveButton("OK", null)
-                        .show();
+                ErrorScreen.show(activity, "Metadata Reader Error", message,
+                        "Select a valid global-metadata.dat (magic 0xFAB11BAF, v24/v27/v29).");
             }
         });
     }
 
-    public void exportDumpToUri(Activity activity, Uri destUri, final Host host) {
+    public void exportDumpToUri(final Activity activity, Uri destUri, final Host host) {
         if (pendingExportDumpFile == null) return;
         host.setBusy(true, "Exporting dump .txt...");
         metadataDumper.exportDumpAsync(activity, pendingExportDumpFile, destUri, new MetadataDumper.ExportCallback() {
@@ -134,7 +160,10 @@ public final class ToolsController {
                 if (!host.isFinished()) { host.setBusy(false, ""); host.onToast("Dump exported."); }
             }
             @Override public void onError(String msg) {
-                if (!host.isFinished()) { host.setBusy(false, ""); host.onToast(msg); }
+                if (!host.isFinished()) {
+                    host.setBusy(false, "");
+                    ErrorScreen.show(activity, "Export Error", msg);
+                }
             }
         });
     }
@@ -164,16 +193,13 @@ public final class ToolsController {
             @Override public void onError(String message) {
                 if (host.isFinished()) return;
                 host.setBusy(false, "");
-                new AlertDialog.Builder(activity)
-                        .setTitle("UnityFS Inspector")
-                        .setMessage(message)
-                        .setPositiveButton("OK", null)
-                        .show();
+                ErrorScreen.show(activity, "UnityFS Inspector Error", message,
+                        "Select an uncompressed, LZ4/LZ4HC, or LZMA UnityFS .bundle file.");
             }
         });
     }
 
-    public void extractBundleNodeToUri(Activity activity, PagedFileReader reader, Uri destUri, final Host host) {
+    public void extractBundleNodeToUri(final Activity activity, PagedFileReader reader, Uri destUri, final Host host) {
         if (reader == null || pendingBundleArchive == null || pendingExtractNode == null) return;
         host.setBusy(true, "Extracting " + pendingExtractNode.fileNameOnly() + "...");
         unityFsExtractor.extractNodeAsync(activity, reader.getFile(), pendingBundleArchive,
@@ -188,13 +214,17 @@ public final class ToolsController {
                         }
                     }
                     @Override public void onError(String message) {
-                        if (!host.isFinished()) { host.setBusy(false, ""); host.onToast(message); }
+                        if (!host.isFinished()) {
+                            host.setBusy(false, "");
+                            ErrorScreen.show(activity, "Extraction Error", message);
+                        }
                     }
                 });
     }
 
     public void shutdown() {
         elfParser.shutdown();
+        elfSymbolParser.shutdown();
         metadataDumper.shutdown();
         unityFsParser.shutdown();
         unityFsExtractor.shutdown();

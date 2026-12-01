@@ -65,13 +65,14 @@ public final class MetadataDumper {
             MetadataHeader h = MetadataHeader.read(stream);
             MetadataLayout layout = MetadataLayout.detect(stream, h);
 
-            writer.write("// BinLab IL2CPP Metadata Dump v1 (names only)\n");
+            writer.write("// BinLab IL2CPP Metadata Dump v1\n");
+            writer.write("// libil2cpp.so RVAs skipped: CodeRegistration/MetadataRegistration lookup varies per Unity sub-version and stripped binary.\n");
             writer.write(String.format(
                     Locale.US,
                     "// Version: v%d | Types: %d | Methods: %d | Fields: %d\n\n",
                     h.version, layout.typeCount, layout.methodCount, layout.fieldCount
             ));
-            int lines = 3;
+            int lines = 4;
 
             if (layout.hasTypeMemberRanges) {
                 lines += dumpGrouped(stream, h, layout, writer, progressCallback);
@@ -99,7 +100,7 @@ public final class MetadataDumper {
             String name = s.readCString(h.stringOffset, h.stringSize, s.readLeInt(base), 256);
             String ns = s.readCString(h.stringOffset, h.stringSize, s.readLeInt(base + 4), 256);
             String fullName = ns.isEmpty() ? name : (ns + "." + name);
-            writer.write("class " + fullName + "\n");
+            writer.write(String.format(Locale.US, "class %s  // meta:0x%X\n", fullName, base));
             lines++;
 
             int fieldStart = s.readLeInt(base + l.typeStride - 56);
@@ -110,13 +111,13 @@ public final class MetadataDumper {
             for (int f = 0; f < fieldCount && fieldStart >= 0 && (fieldStart + f) < l.fieldCount; f++) {
                 long fBase = (long) h.fieldsOffset + (long) (fieldStart + f) * l.fieldStride;
                 String fName = s.readCString(h.stringOffset, h.stringSize, s.readLeInt(fBase), 256);
-                writer.write("  field " + fName + "\n");
+                writer.write(String.format(Locale.US, "  field %s  // meta:0x%X\n", fName, fBase));
                 lines++;
             }
             for (int m = 0; m < methodCount && methodStart >= 0 && (methodStart + m) < l.methodCount; m++) {
                 long mBase = (long) h.methodsOffset + (long) (methodStart + m) * l.methodStride;
                 String mName = s.readCString(h.stringOffset, h.stringSize, s.readLeInt(mBase), 256);
-                writer.write("  method " + mName + "\n");
+                writer.write(String.format(Locale.US, "  method %s  // meta:0x%X\n", mName, mBase));
                 lines++;
             }
         }
@@ -138,19 +139,20 @@ public final class MetadataDumper {
             long base = (long) h.typeDefinitionsOffset + (long) i * l.typeStride;
             String name = s.readCString(h.stringOffset, h.stringSize, s.readLeInt(base), 256);
             String ns = s.readCString(h.stringOffset, h.stringSize, s.readLeInt(base + 4), 256);
-            writer.write("class " + (ns.isEmpty() ? name : ns + "." + name) + "\n");
+            writer.write(String.format(Locale.US, "class %s  // meta:0x%X\n",
+                    (ns.isEmpty() ? name : ns + "." + name), base));
             lines++;
         }
         for (int i = 0; i < l.fieldCount; i++) {
             long base = (long) h.fieldsOffset + (long) i * l.fieldStride;
             String fName = s.readCString(h.stringOffset, h.stringSize, s.readLeInt(base), 256);
-            writer.write("field " + fName + "\n");
+            writer.write(String.format(Locale.US, "field %s  // meta:0x%X\n", fName, base));
             lines++;
         }
         for (int i = 0; i < l.methodCount; i++) {
             long base = (long) h.methodsOffset + (long) i * l.methodStride;
             String mName = s.readCString(h.stringOffset, h.stringSize, s.readLeInt(base), 256);
-            writer.write("method " + mName + "\n");
+            writer.write(String.format(Locale.US, "method %s  // meta:0x%X\n", mName, base));
             lines++;
         }
         return lines;

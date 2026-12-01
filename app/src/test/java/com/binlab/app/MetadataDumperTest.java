@@ -92,5 +92,10 @@ public class MetadataDumperTest {
         assertEquals(1, summary.typeCount);
         assertEquals(1, summary.methodCount);
         assertEquals(1, summary.fieldCount);
+
+        byte[] dumpBytes = java.nio.file.Files.readAllBytes(outTxt.toPath());
+        String dumpText = new String(dumpBytes, StandardCharsets.UTF_8);
+        assertTrue(dumpText.contains("class Game.Player  // meta:0x"));
+        assertTrue(dumpText.contains("  method TakeDamage  // meta:0x"));
     }
 }

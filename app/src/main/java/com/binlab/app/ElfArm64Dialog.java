@@ -20,6 +20,7 @@ public final class ElfArm64Dialog {
     public interface Host {
         void onJumpToFileOffset(long fileOffset);
         void onPatchApplied(long fileOffset, int length, String label);
+        void onBrowseSymbols();
     }
 
     private ElfArm64Dialog() {
@@ -38,7 +39,7 @@ public final class ElfArm64Dialog {
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(context, 16);
-        root.setPadding(pad, dp(10), pad, dp(10));
+        root.setPadding(pad, dp(context, 10), pad, dp(context, 10));
         scroll.addView(root);
 
         TextView elfSummary = new TextView(context);
@@ -58,7 +59,7 @@ public final class ElfArm64Dialog {
         final TextView convResult = new TextView(context);
         convResult.setTypeface(Typeface.MONOSPACE);
         convResult.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        convResult.setPadding(0, dp(4), 0, dp(8));
+        convResult.setPadding(0, dp(context, 4), 0, dp(context, 8));
         convResult.setText("Convert RVA/VA <-> File Offset");
         root.addView(convResult, matchWrap());
 
@@ -74,15 +75,18 @@ public final class ElfArm64Dialog {
         Button rvaBtn = makeBtn(context, "RVA->Off");
         Button vaBtn = makeBtn(context, "VA->Off");
         Button offBtn = makeBtn(context, "Off->Addr");
+        Button symBtn = makeBtn(context, "Symbols");
         convRow.addView(rvaBtn);
         addMarginBtn(context, convRow, vaBtn);
         addMarginBtn(context, convRow, offBtn);
+        addMarginBtn(context, convRow, symBtn);
         root.addView(convRow, matchWrap());
 
         boolean hasElf = (elfInfo != null);
         rvaBtn.setEnabled(hasElf);
         vaBtn.setEnabled(hasElf);
         offBtn.setEnabled(hasElf);
+        symBtn.setEnabled(hasElf);
 
         final AlertDialog dialog = new AlertDialog.Builder(context)
                 .setTitle("ELF64 & ARM64 Helper")
@@ -93,6 +97,7 @@ public final class ElfArm64Dialog {
         rvaBtn.setOnClickListener(v -> runConversion(elfInfo, addrInput, convResult, patchOffsetInput, 0));
         vaBtn.setOnClickListener(v -> runConversion(elfInfo, addrInput, convResult, patchOffsetInput, 1));
         offBtn.setOnClickListener(v -> runConversion(elfInfo, addrInput, convResult, patchOffsetInput, 2));
+        symBtn.setOnClickListener(v -> { dialog.dismiss(); host.onBrowseSymbols(); });
 
         Button jumpBtn = makeBtn(context, "Jump to Target Offset");
         jumpBtn.setOnClickListener(v -> {
@@ -114,7 +119,7 @@ public final class ElfArm64Dialog {
 
         LinearLayout tplRow1 = new LinearLayout(context);
         tplRow1.setOrientation(LinearLayout.HORIZONTAL);
-        tplRow1.setPadding(0, dp(8), 0, dp(4));
+        tplRow1.setPadding(0, dp(context, 8), 0, dp(context, 4));
         Button trueBtn = makeBtn(context, "return true");
         Button falseBtn = makeBtn(context, "return false");
         Button nopBtn = makeBtn(context, "NOP");
@@ -265,10 +270,6 @@ public final class ElfArm64Dialog {
         return new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
-    }
-
-    private static int dp(int v) {
-        return Math.round(v * android.content.res.Resources.getSystem().getDisplayMetrics().density);
     }
 
     private static int dp(Context c, int v) {

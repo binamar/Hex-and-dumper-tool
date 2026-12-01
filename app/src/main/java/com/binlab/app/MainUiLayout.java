@@ -174,6 +174,20 @@ public final class MainUiLayout {
         );
     }
 
+    public void setBusy(boolean busy, String msg) {
+        loadingBar.setVisibility(busy ? View.VISIBLE : View.GONE);
+        loadingText.setText(msg);
+        openButton.setEnabled(!busy);
+        if (busy) {
+            saveButton.setEnabled(false);
+            searchButton.setEnabled(false);
+            nextButton.setEnabled(false);
+            elfButton.setEnabled(false);
+            metadataButton.setEnabled(false);
+            bundleButton.setEnabled(false);
+        }
+    }
+
     private static int dp(Context context, int v) {
         return (int) TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, v, context.getResources().getDisplayMetrics()

@@ -126,7 +126,8 @@ public class MainActivity extends Activity implements ToolsController.Host {
             @Override public void onError(String message) {
                 if (isFinished()) return;
                 setBusy(false, "");
-                onToast(message);
+                ErrorScreen.show(MainActivity.this, "Open File Error", message,
+                        "Ensure the file is accessible and enough free cache space is available.");
             }
         });
     }
@@ -150,7 +151,7 @@ public class MainActivity extends Activity implements ToolsController.Host {
             refreshHeaderInfo();
             updateActionStates();
         } catch (IOException e) {
-            onToast("Open failed: " + e.getMessage());
+            ErrorScreen.show(this, "Open File Error", "Open failed: " + e.getMessage());
         }
     }
 
@@ -197,7 +198,8 @@ public class MainActivity extends Activity implements ToolsController.Host {
                     @Override public void onError(String message) {
                         if (isFinished()) return;
                         setBusy(false, "");
-                        onToast(message);
+                        ErrorScreen.show(MainActivity.this, "Save Error", message,
+                                "Check destination write permission and free storage.");
                     }
                 });
     }
@@ -208,7 +210,7 @@ public class MainActivity extends Activity implements ToolsController.Host {
             if (raw.isEmpty()) return;
             String hex = (raw.startsWith("0x") || raw.startsWith("0X")) ? raw.substring(2) : raw;
             try { onJumpToOffset(Long.parseLong(hex, 16), -1L, 0); }
-            catch (NumberFormatException e) { onToast("Invalid hex offset"); }
+            catch (NumberFormatException e) { ErrorScreen.show(this, "Invalid Offset", "Enter a valid hexadecimal offset."); }
         });
     }
 
@@ -229,7 +231,11 @@ public class MainActivity extends Activity implements ToolsController.Host {
 
     @Override
     public void onJumpToOffset(long offset, long matchStart, int matchLen) {
-        if (reader == null || offset < 0 || offset >= reader.getFileSize()) { onToast("Offset out of range"); return; }
+        if (reader == null || offset < 0 || offset >= reader.getFileSize()) {
+            ErrorScreen.show(this, "Offset Out of Range",
+                    String.format(Locale.US, "Requested offset 0x%X is outside this file.", offset));
+            return;
+        }
         int row = (int) Math.min(offset / HexAdapter.BYTES_PER_ROW, Integer.MAX_VALUE);
         hexAdapter.setSearchHighlight(matchStart, matchLen);
         hexAdapter.setHighlightedRow(row);
@@ -243,19 +249,8 @@ public class MainActivity extends Activity implements ToolsController.Host {
 
     @Override
     public void setBusy(boolean busy, String msg) {
-        ui.loadingBar.setVisibility(busy ? View.VISIBLE : View.GONE);
-        ui.loadingText.setText(msg);
-        ui.openButton.setEnabled(!busy);
-        if (busy) {
-            ui.saveButton.setEnabled(false);
-            ui.searchButton.setEnabled(false);
-            ui.nextButton.setEnabled(false);
-            ui.elfButton.setEnabled(false);
-            ui.metadataButton.setEnabled(false);
-            ui.bundleButton.setEnabled(false);
-        } else {
-            updateActionStates();
-        }
+        ui.setBusy(busy, msg);
+        if (!busy) updateActionStates();
     }
 
     private void refreshHeaderInfo() {
@@ -289,10 +284,7 @@ public class MainActivity extends Activity implements ToolsController.Host {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        copier.shutdown();
-        saveManager.shutdown();
-        searchController.shutdown();
-        toolsController.shutdown();
+        copier.shutdown(); saveManager.shutdown(); searchController.shutdown(); toolsController.shutdown();
         closeReader();
     }
 }

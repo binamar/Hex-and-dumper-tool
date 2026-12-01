@@ -26,26 +26,31 @@ public final class MetadataViewerDialog {
         void onExportRequested(MetadataDumper.DumpSummary summary);
     }
 
+    public interface JumpListener {
+        void onJumpToMetadataOffset(long offset);
+    }
+
     private MetadataViewerDialog() {
     }
 
     public static void show(
             final Context context,
             final MetadataDumper.DumpSummary summary,
-            final ExportListener exportListener
+            final ExportListener exportListener,
+            final JumpListener jumpListener
     ) {
         final MetadataSearchTask searchTask = new MetadataSearchTask();
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(context, 14);
-        root.setPadding(pad, dp(10), pad, dp(8));
+        root.setPadding(pad, dp(context, 10), pad, dp(context, 8));
 
         TextView headerView = new TextView(context);
         headerView.setTypeface(Typeface.MONOSPACE);
-        headerView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        headerView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         headerView.setText(String.format(
                 Locale.US,
-                "v%d | Types: %,d | Methods: %,d | Fields: %,d\nSaved: %s",
+                "v%d | Types: %,d | Methods: %,d | Fields: %,d\nSaved: %s\nTap any method/class/field to jump in hex editor.",
                 summary.version, summary.typeCount, summary.methodCount, summary.fieldCount,
                 summary.dumpFile.getName()
         ));
@@ -53,7 +58,7 @@ public final class MetadataViewerDialog {
 
         LinearLayout searchRow = new LinearLayout(context);
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
-        searchRow.setPadding(0, dp(6), 0, dp(4));
+        searchRow.setPadding(0, dp(context, 6), 0, dp(context, 4));
 
         final EditText searchInput = new EditText(context);
         searchInput.setHint("Search class, method, or field name...");
@@ -70,7 +75,7 @@ public final class MetadataViewerDialog {
         final TextView statusView = new TextView(context);
         statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         statusView.setTextColor(0xFF8B949E);
-        statusView.setPadding(0, 0, 0, dp(4));
+        statusView.setPadding(0, 0, 0, dp(context, 4));
         root.addView(statusView, matchWrap());
 
         final DumpLineAdapter adapter = new DumpLineAdapter(context);
@@ -79,7 +84,7 @@ public final class MetadataViewerDialog {
         listView.setFastScrollEnabled(true);
         listView.setAdapter(adapter);
         root.addView(listView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(360)
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 360)
         ));
 
         final Runnable runFilter = () -> {
@@ -112,15 +117,35 @@ public final class MetadataViewerDialog {
             }
         });
 
-        AlertDialog dialog = new AlertDialog.Builder(context)
-                .setTitle("Metadata Dump v1")
+        final AlertDialog dialog = new AlertDialog.Builder(context)
+                .setTitle("Metadata Dump")
                 .setView(root)
                 .setPositiveButton("Save .txt", (d, w) -> exportListener.onExportRequested(summary))
                 .setNegativeButton("Close", null)
                 .create();
+        listView.setOnItemClickListener((parent, view, position, id) -> {
+            String line = (String) adapter.getItem(position);
+            Long offset = parseMetaOffset(line);
+            if (offset != null && jumpListener != null) {
+                dialog.dismiss();
+                jumpListener.onJumpToMetadataOffset(offset);
+            }
+        });
         dialog.setOnDismissListener(d -> searchTask.shutdown());
         dialog.show();
         runFilter.run();
+    }
+
+    private static Long parseMetaOffset(String line) {
+        if (line == null) return null;
+        int idx = line.lastIndexOf("// meta:0x");
+        if (idx < 0) return null;
+        String hex = line.substring(idx + 10).trim();
+        try {
+            return Long.parseLong(hex, 16);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private static final class DumpLineAdapter extends BaseAdapter {
@@ -165,10 +190,6 @@ public final class MetadataViewerDialog {
         return new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
-    }
-
-    private static int dp(int v) {
-        return Math.round(v * android.content.res.Resources.getSystem().getDisplayMetrics().density);
     }
 
     private static int dp(Context c, int v) {
