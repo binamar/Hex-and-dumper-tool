@@ -26,6 +26,14 @@ public final class PatchSession {
         }
     }
 
+    public void setByteWithoutUndo(long offset, byte originalFileByte, byte targetValue) {
+        if (targetValue == originalFileByte) {
+            pendingEdits.remove(offset);
+        } else {
+            pendingEdits.put(offset, targetValue);
+        }
+    }
+
     public ByteEdit undo() {
         if (undoStack.isEmpty()) {
             return null;

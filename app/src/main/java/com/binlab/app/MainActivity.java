@@ -1,6 +1,7 @@
 package com.binlab.app;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -17,7 +18,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.Locale;
 
-public class MainActivity extends Activity implements ToolsController.Host {
+public class MainActivity extends Activity implements ToolsController.Host, PatchHistoryController.Host {
 
     private static final int REQUEST_OPEN_DOCUMENT = 1001;
     private static final int REQUEST_CREATE_DOCUMENT = 1002;
@@ -29,6 +30,7 @@ public class MainActivity extends Activity implements ToolsController.Host {
     private final FileSaveManager saveManager = new FileSaveManager();
     private final SearchController searchController = new SearchController();
     private final ToolsController toolsController = new ToolsController();
+    private final PatchHistoryController historyController = new PatchHistoryController();
     private final PatchSession patchSession = new PatchSession();
 
     private PagedFileReader reader;
@@ -37,6 +39,7 @@ public class MainActivity extends Activity implements ToolsController.Host {
     private String currentDisplayName = "binary.bin";
     private float lastTapX = -1f;
     private long topVisibleOffset = 0L;
+    private boolean saveWarningShown = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -54,12 +57,10 @@ public class MainActivity extends Activity implements ToolsController.Host {
         ui.searchButton.setOnClickListener(v -> startSearch(false));
         ui.nextButton.setOnClickListener(v -> startSearch(true));
         ui.undoButton.setOnClickListener(v -> performUndo());
-        ui.elfButton.setOnClickListener(v ->
-                toolsController.openElfArm64(this, reader, patchSession, topVisibleOffset, this));
-        ui.metadataButton.setOnClickListener(v ->
-                toolsController.openMetadataDumper(this, reader, currentDisplayName, REQUEST_EXPORT_DUMP, this));
-        ui.bundleButton.setOnClickListener(v ->
-                toolsController.openUnityFsInspector(this, reader, REQUEST_EXTRACT_BUNDLE, this));
+        ui.historyButton.setOnClickListener(v -> historyController.openHistory(this, reader, patchSession, this));
+        ui.elfButton.setOnClickListener(v -> toolsController.openElfArm64(this, reader, patchSession, topVisibleOffset, this));
+        ui.metadataButton.setOnClickListener(v -> toolsController.openMetadataDumper(this, reader, currentDisplayName, REQUEST_EXPORT_DUMP, this));
+        ui.bundleButton.setOnClickListener(v -> toolsController.openUnityFsInspector(this, reader, REQUEST_EXTRACT_BUNDLE, this));
 
         ui.hexListView.setOnTouchListener((v, event) -> {
             if (event.getAction() == MotionEvent.ACTION_DOWN) lastTapX = event.getX();
@@ -71,26 +72,33 @@ public class MainActivity extends Activity implements ToolsController.Host {
             @Override public void onScroll(AbsListView view, int first, int visible, int total) {
                 if (reader != null && total > 0) {
                     topVisibleOffset = (long) first * HexAdapter.BYTES_PER_ROW;
-                    ui.offsetStatusText.setText(String.format(
-                            Locale.US, "Offset: 0x%08X (%d)", topVisibleOffset, topVisibleOffset
-                    ));
+                    ui.offsetStatusText.setText(String.format(Locale.US, "Offset: 0x%08X (%d)", topVisibleOffset, topVisibleOffset));
                 }
             }
         });
     }
 
     private void launchOpenPicker() {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("*/*");
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
         startActivityForResult(intent, REQUEST_OPEN_DOCUMENT);
     }
 
     private void launchSavePicker() {
         if (reader == null) return;
-        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("*/*");
+        if (!saveWarningShown) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Save as New File")
+                    .setMessage("BinLab never overwrites your original file. Saving writes a new patched copy and creates an automatic backup in app storage.")
+                    .setPositiveButton("Choose Save Location", (d, w) -> { saveWarningShown = true; openSaveDocumentPicker(); })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
+        openSaveDocumentPicker();
+    }
+
+    private void openSaveDocumentPicker() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
         intent.putExtra(Intent.EXTRA_TITLE, buildPatchedName(currentDisplayName));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && currentSourceUri != null) {
             intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, currentSourceUri);
@@ -119,15 +127,14 @@ public class MainActivity extends Activity implements ToolsController.Host {
                 ui.loadingText.setText(msg);
             }
             @Override public void onSuccess(File cachedFile, String displayName) {
-                if (isFinished()) return;
-                setBusy(false, "");
-                openCachedFile(cachedFile, displayName);
+                if (!isFinished()) { setBusy(false, ""); openCachedFile(cachedFile, displayName); }
             }
             @Override public void onError(String message) {
-                if (isFinished()) return;
-                setBusy(false, "");
-                ErrorScreen.show(MainActivity.this, "Open File Error", message,
-                        "Ensure the file is accessible and enough free cache space is available.");
+                if (!isFinished()) {
+                    setBusy(false, "");
+                    ErrorScreen.show(MainActivity.this, "Open File Error", message,
+                            "Ensure the file is accessible and enough free cache space is available.");
+                }
             }
         });
     }
@@ -148,6 +155,7 @@ public class MainActivity extends Activity implements ToolsController.Host {
             ui.hexScrollView.setVisibility(View.VISIBLE);
             topVisibleOffset = 0L;
             ui.offsetStatusText.setText("Offset: 0x00000000 (0)");
+            historyController.loadForFile(this, displayName, reader.getFileSize(), this);
             refreshHeaderInfo();
             updateActionStates();
         } catch (IOException e) {
@@ -157,20 +165,19 @@ public class MainActivity extends Activity implements ToolsController.Host {
 
     private void handleRowTap(int position) {
         if (reader == null || hexAdapter == null) return;
-        int byteIdx = hexAdapter.resolveByteIndexFromTouchX(lastTapX);
-        if (byteIdx < 0) byteIdx = 0;
+        int byteIdx = Math.max(0, hexAdapter.resolveByteIndexFromTouchX(lastTapX));
         long offset = (long) position * HexAdapter.BYTES_PER_ROW + byteIdx;
         if (offset >= reader.getFileSize()) return;
         Byte orig = reader.getByteFromCache(offset);
         if (orig == null) { onToast("Loading page, tap again"); return; }
         Byte edited = patchSession.getEditedByte(offset);
         byte current = (edited != null) ? edited : orig;
-        HexDialogs.showEditByteDialog(this, offset, current, (off, newVal) -> {
+        HexDialogs.showEditByteDialog(this, offset, current, (off, newVal, note) -> {
             Byte base = reader.getByteFromCache(off);
-            if (base != null) {
+            if (base != null && current != newVal) {
                 patchSession.setByte(off, base, newVal);
-                hexAdapter.notifyDataSetChanged();
-                onPatchApplied();
+                historyController.recordPatch(this, off, new byte[]{current}, new byte[]{newVal},
+                        note.isEmpty() ? "Hex byte edit" : note, this);
             }
         });
     }
@@ -181,7 +188,8 @@ public class MainActivity extends Activity implements ToolsController.Host {
         int row = (int) Math.min(reverted.offset / HexAdapter.BYTES_PER_ROW, Integer.MAX_VALUE);
         hexAdapter.setHighlightedRow(row);
         ui.hexListView.setSelection(row);
-        onPatchApplied();
+        refreshHeaderInfo();
+        updateActionStates();
     }
 
     private void saveToUri(Uri destUri) {
@@ -191,15 +199,14 @@ public class MainActivity extends Activity implements ToolsController.Host {
                 patchSession.snapshotEdits(), new FileSaveManager.Callback() {
                     @Override public void onProgress(String status) { if (!isFinished()) ui.loadingText.setText(status); }
                     @Override public void onSuccess(String backupName) {
-                        if (isFinished()) return;
-                        setBusy(false, "");
-                        onToast("Saved! Auto-backup: " + backupName);
+                        if (!isFinished()) { setBusy(false, ""); onToast("Saved new file! Backup: " + backupName); }
                     }
                     @Override public void onError(String message) {
-                        if (isFinished()) return;
-                        setBusy(false, "");
-                        ErrorScreen.show(MainActivity.this, "Save Error", message,
-                                "Check destination write permission and free storage.");
+                        if (!isFinished()) {
+                            setBusy(false, "");
+                            ErrorScreen.show(MainActivity.this, "Save Error", message,
+                                    "Check destination write permission and free storage.");
+                        }
                     }
                 });
     }
@@ -218,12 +225,9 @@ public class MainActivity extends Activity implements ToolsController.Host {
         if (reader == null || reader.getFileSize() <= 0) return;
         SearchController.Host host = new SearchController.Host() {
             @Override public void onSearchBusy(boolean busy, String message) { if (!isFinished()) setBusy(busy, message); }
-            @Override public void onSearchMatch(long off, int len) {
-                if (isFinished()) return;
-                onJumpToOffset(off, off, len);
-                updateActionStates();
-            }
+            @Override public void onSearchMatch(long off, int len) { if (!isFinished()) { onJumpToOffset(off, off, len); updateActionStates(); } }
             @Override public void onSearchMessage(String message) { if (!isFinished()) onToast(message); }
+            @Override public void onSearchError(String title, String message) { if (!isFinished()) ErrorScreen.show(MainActivity.this, title, message); }
         };
         if (next) searchController.findNext(this, reader.getFile(), topVisibleOffset, patchSession, host);
         else searchController.promptSearch(this, reader.getFile(), patchSession, host);
@@ -232,8 +236,7 @@ public class MainActivity extends Activity implements ToolsController.Host {
     @Override
     public void onJumpToOffset(long offset, long matchStart, int matchLen) {
         if (reader == null || offset < 0 || offset >= reader.getFileSize()) {
-            ErrorScreen.show(this, "Offset Out of Range",
-                    String.format(Locale.US, "Requested offset 0x%X is outside this file.", offset));
+            ErrorScreen.show(this, "Offset Out of Range", String.format(Locale.US, "Requested offset 0x%X is outside this file.", offset));
             return;
         }
         int row = (int) Math.min(offset / HexAdapter.BYTES_PER_ROW, Integer.MAX_VALUE);
@@ -243,35 +246,32 @@ public class MainActivity extends Activity implements ToolsController.Host {
         ui.offsetStatusText.setText(String.format(Locale.US, "Offset: 0x%08X (%d)", offset, offset));
     }
 
-    @Override public void onPatchApplied() { refreshHeaderInfo(); updateActionStates(); }
-    @Override public boolean isFinished() { return isFinishing() || isDestroyed(); }
-    @Override public void onToast(String msg) { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show(); }
-
     @Override
-    public void setBusy(boolean busy, String msg) {
-        ui.setBusy(busy, msg);
-        if (!busy) updateActionStates();
+    public void onPatchApplied(long offset, byte[] oldBytes, byte[] newBytes, String note) {
+        historyController.recordPatch(this, offset, oldBytes, newBytes, note, this);
     }
 
+    @Override
+    public void onHistoryChanged() {
+        if (hexAdapter != null) hexAdapter.notifyDataSetChanged();
+        refreshHeaderInfo();
+        updateActionStates();
+    }
+
+    @Override public boolean isFinished() { return isFinishing() || isDestroyed(); }
+    @Override public void onToast(String msg) { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show(); }
+    @Override public void setBusy(boolean busy, String msg) { ui.setBusy(busy, msg); if (!busy) updateActionStates(); }
+
     private void refreshHeaderInfo() {
-        if (reader == null) return;
-        String base = currentDisplayName + " • " + HexLineFormatter.formatSize(reader.getFileSize());
-        int dirty = patchSession.getDirtyByteCount();
-        ui.fileInfoText.setText(dirty > 0 ? base + " • " + dirty + " edited" : base);
-        ui.fileInfoText.setTextColor(dirty > 0 ? 0xFFFFB86C : 0xFFE6EDF3);
+        if (reader != null) {
+            ui.updateHeaderInfo(currentDisplayName, reader.getFileSize(), patchSession.getDirtyByteCount());
+        }
     }
 
     private void updateActionStates() {
         boolean hasFile = (reader != null && reader.getFileSize() > 0);
-        ui.saveButton.setEnabled(reader != null);
-        ui.goToButton.setEnabled(hasFile);
-        ui.searchButton.setEnabled(hasFile);
-        ui.nextButton.setEnabled(hasFile && searchController.hasActivePattern());
-        ui.elfButton.setEnabled(hasFile);
-        ui.metadataButton.setEnabled(hasFile);
-        ui.bundleButton.setEnabled(hasFile);
-        ui.undoButton.setEnabled(patchSession.canUndo());
-        ui.undoButton.setText(patchSession.canUndo() ? "Undo (" + patchSession.getUndoCount() + ")" : "Undo");
+        ui.updateActionStates(reader != null, hasFile, searchController.hasActivePattern(),
+                historyController.getCount(), patchSession.canUndo(), patchSession.getUndoCount());
     }
 
     private static String buildPatchedName(String name) {
@@ -284,7 +284,8 @@ public class MainActivity extends Activity implements ToolsController.Host {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        copier.shutdown(); saveManager.shutdown(); searchController.shutdown(); toolsController.shutdown();
+        copier.shutdown(); saveManager.shutdown(); searchController.shutdown();
+        toolsController.shutdown(); historyController.shutdown();
         closeReader();
     }
 }

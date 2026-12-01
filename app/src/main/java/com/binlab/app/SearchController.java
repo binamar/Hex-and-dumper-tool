@@ -10,6 +10,7 @@ public final class SearchController {
         void onSearchBusy(boolean busy, String message);
         void onSearchMatch(long matchOffset, int matchLength);
         void onSearchMessage(String message);
+        void onSearchError(String title, String message);
     }
 
     private final PagedFileSearcher searcher = new PagedFileSearcher();
@@ -33,7 +34,8 @@ public final class SearchController {
         HexDialogs.showSearchDialog(context, lastQuery, lastHexMode, lastIgnoreCase, (q, hexMode, ignoreCase) -> {
             byte[] pat = hexMode ? PagedFileSearcher.parseHexPattern(q) : PagedFileSearcher.parseTextPattern(q);
             if (pat == null) {
-                host.onSearchMessage(hexMode ? "Invalid hex pattern (e.g. 7F 45 4C 46)" : "Enter search text");
+                host.onSearchError("Invalid Search Pattern",
+                        hexMode ? "Enter valid hex bytes (e.g. 7F 45 4C 46)." : "Enter text to search.");
                 return;
             }
             lastQuery = q;
@@ -84,7 +86,7 @@ public final class SearchController {
                     @Override
                     public void onError(String message) {
                         host.onSearchBusy(false, "");
-                        host.onSearchMessage(message);
+                        host.onSearchError("Search Error", message);
                     }
                 });
     }

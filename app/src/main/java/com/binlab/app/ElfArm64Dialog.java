@@ -19,7 +19,7 @@ public final class ElfArm64Dialog {
 
     public interface Host {
         void onJumpToFileOffset(long fileOffset);
-        void onPatchApplied(long fileOffset, int length, String label);
+        void onPatchApplied(long fileOffset, byte[] oldBytes, byte[] newBytes, String label);
         void onBrowseSymbols();
     }
 
@@ -204,17 +204,20 @@ public final class ElfArm64Dialog {
         reader.readRangeAsync(offset, patchBytes.length, new PagedFileReader.RangeCallback() {
             @Override
             public void onRangeRead(byte[] original) {
+                byte[] prevBytes = new byte[patchBytes.length];
                 for (int i = 0; i < patchBytes.length; i++) {
+                    Byte edited = patchSession.getEditedByte(offset + i);
+                    prevBytes[i] = (edited != null) ? edited : original[i];
                     patchSession.setByte(offset + i, original[i], patchBytes[i]);
                 }
                 dialog.dismiss();
                 toast(context, label + " -> " + Arm64Templates.toHexString(patchBytes));
-                host.onPatchApplied(offset, patchBytes.length, label);
+                host.onPatchApplied(offset, prevBytes, patchBytes, label);
             }
 
             @Override
             public void onError(String message) {
-                toast(context, message);
+                ErrorScreen.show(context, "Patch Read Error", message);
             }
         });
     }

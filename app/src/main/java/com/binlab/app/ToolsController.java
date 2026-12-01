@@ -12,7 +12,7 @@ public final class ToolsController {
     public interface Host {
         void setBusy(boolean busy, String message);
         void onJumpToOffset(long offset, long matchStart, int matchLen);
-        void onPatchApplied();
+        void onPatchApplied(long offset, byte[] oldBytes, byte[] newBytes, String note);
         void onToast(String message);
         boolean isFinished();
     }
@@ -84,9 +84,9 @@ public final class ToolsController {
                     @Override public void onJumpToFileOffset(long fileOffset) {
                         host.onJumpToOffset(fileOffset, fileOffset, 1);
                     }
-                    @Override public void onPatchApplied(long fileOffset, int length, String label) {
-                        host.onJumpToOffset(fileOffset, fileOffset, length);
-                        host.onPatchApplied();
+                    @Override public void onPatchApplied(long fileOffset, byte[] oldBytes, byte[] newBytes, String label) {
+                        host.onJumpToOffset(fileOffset, fileOffset, newBytes.length);
+                        host.onPatchApplied(fileOffset, oldBytes, newBytes, label);
                     }
                     @Override public void onBrowseSymbols() {
                         openElfSymbols(activity, reader, host);

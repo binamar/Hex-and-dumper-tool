@@ -23,7 +23,7 @@ public final class HexDialogs {
     }
 
     public interface ByteEditListener {
-        void onByteEntered(long offset, byte newValue);
+        void onByteEntered(long offset, byte newValue, String note);
     }
 
     public interface SearchListener {
@@ -85,6 +85,11 @@ public final class HexDialogs {
         input.setSingleLine(true);
         box.addView(input, matchWrap());
 
+        final EditText noteInput = new EditText(context);
+        noteInput.setHint("Note (optional, e.g. unlock flag)");
+        noteInput.setSingleLine(true);
+        box.addView(noteInput, matchWrap());
+
         new AlertDialog.Builder(context)
                 .setTitle("Edit Byte")
                 .setView(box)
@@ -99,17 +104,14 @@ public final class HexDialogs {
                             try {
                                 int parsed = Integer.parseInt(raw, 16);
                                 if (parsed >= 0 && parsed <= 255) {
-                                    listener.onByteEntered(offset, (byte) parsed);
+                                    listener.onByteEntered(offset, (byte) parsed, noteInput.getText().toString().trim());
                                     return;
                                 }
                             } catch (NumberFormatException ignored) {
                             }
                         }
-                        android.widget.Toast.makeText(
-                                input.getContext(),
-                                "Enter a valid hex byte (00 to FF)",
-                                android.widget.Toast.LENGTH_SHORT
-                        ).show();
+                        ErrorScreen.show(input.getContext(), "Invalid Hex Byte",
+                                "Enter a valid hexadecimal byte from 00 to FF.");
                     }
                 })
                 .setNegativeButton("Cancel", null)

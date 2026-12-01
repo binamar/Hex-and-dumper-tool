@@ -29,6 +29,7 @@ public final class MainUiLayout {
     public final Button searchButton;
     public final Button nextButton;
     public final Button undoButton;
+    public final Button historyButton;
     public final Button elfButton;
     public final Button metadataButton;
     public final Button bundleButton;
@@ -69,6 +70,7 @@ public final class MainUiLayout {
         searchButton = makeButton(context, "Search", 0xFF21262D);
         nextButton = makeButton(context, "Next", 0xFF21262D);
         undoButton = makeButton(context, "Undo", 0xFF21262D);
+        historyButton = makeButton(context, "History", 0xFF21262D);
         elfButton = makeButton(context, "ELF/ARM64", 0xFF21262D);
         metadataButton = makeButton(context, "Metadata", 0xFF21262D);
         bundleButton = makeButton(context, "UnityFS", 0xFF21262D);
@@ -76,6 +78,7 @@ public final class MainUiLayout {
         addWithLeftMargin(context, actionRow, searchButton, 6);
         addWithLeftMargin(context, actionRow, nextButton, 6);
         addWithLeftMargin(context, actionRow, undoButton, 6);
+        addWithLeftMargin(context, actionRow, historyButton, 6);
         addWithLeftMargin(context, actionRow, elfButton, 6);
         addWithLeftMargin(context, actionRow, metadataButton, 6);
         addWithLeftMargin(context, actionRow, bundleButton, 6);
@@ -182,10 +185,39 @@ public final class MainUiLayout {
             saveButton.setEnabled(false);
             searchButton.setEnabled(false);
             nextButton.setEnabled(false);
+            historyButton.setEnabled(false);
             elfButton.setEnabled(false);
             metadataButton.setEnabled(false);
             bundleButton.setEnabled(false);
         }
+    }
+
+    public void updateHeaderInfo(String fileName, long fileSize, int dirtyCount) {
+        String base = fileName + " • " + HexLineFormatter.formatSize(fileSize);
+        String changes = dirtyCount + " unsaved " + (dirtyCount == 1 ? "change" : "changes");
+        fileInfoText.setText(base + " • " + changes);
+        fileInfoText.setTextColor(dirtyCount > 0 ? 0xFFFFB86C : 0xFFE6EDF3);
+    }
+
+    public void updateActionStates(
+            boolean hasReader,
+            boolean hasFile,
+            boolean hasPattern,
+            int historyCount,
+            boolean canUndo,
+            int undoCount
+    ) {
+        saveButton.setEnabled(hasReader);
+        goToButton.setEnabled(hasFile);
+        searchButton.setEnabled(hasFile);
+        nextButton.setEnabled(hasFile && hasPattern);
+        historyButton.setEnabled(hasFile);
+        historyButton.setText(historyCount > 0 ? "History (" + historyCount + ")" : "History");
+        elfButton.setEnabled(hasFile);
+        metadataButton.setEnabled(hasFile);
+        bundleButton.setEnabled(hasFile);
+        undoButton.setEnabled(canUndo);
+        undoButton.setText(canUndo ? "Undo (" + undoCount + ")" : "Undo");
     }
 
     private static int dp(Context context, int v) {
