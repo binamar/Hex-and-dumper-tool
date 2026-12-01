@@ -19,9 +19,12 @@ public final class SearchController {
     private final SearchAllEngine allEngine = new SearchAllEngine();
     private final SearchFilterCriteria filterCriteria = new SearchFilterCriteria();
     private String lastQuery = "";
-    private boolean lastHexMode = true;
+    private SearchPromptDialog.Mode lastMode = SearchPromptDialog.Mode.HEX;
     private boolean lastIgnoreCase = false;
+    private int lastBits = 32;
+    private boolean lastBigEndian = false;
     private byte[] lastPattern;
+    private boolean[] lastWildcardMask;
     private long lastMatchOffset = -1L;
 
     public void reset() {
@@ -29,6 +32,7 @@ public final class SearchController {
         allEngine.cancelCurrent();
         filterCriteria.clear();
         lastPattern = null;
+        lastWildcardMask = null;
         lastMatchOffset = -1L;
     }
 
@@ -37,24 +41,44 @@ public final class SearchController {
     }
 
     public void promptSearch(final Context context, final File file, final PatchSession patchSession, final Host host) {
-        HexDialogs.showSearchDialog(context, lastQuery, lastHexMode, lastIgnoreCase, (q, hexMode, ignoreCase, findAll) -> {
-            byte[] pat = hexMode ? PagedFileSearcher.parseHexPattern(q) : PagedFileSearcher.parseTextPattern(q);
-            if (pat == null) {
-                host.onSearchError("Invalid Search Pattern",
-                        hexMode ? "Enter valid hex bytes (e.g. 7F 45 4C 46)." : "Enter text to search.");
-                return;
-            }
-            lastQuery = q;
-            lastHexMode = hexMode;
-            lastIgnoreCase = ignoreCase;
-            lastPattern = pat;
-            lastMatchOffset = -1L;
-            if (findAll) {
-                runFindAll(context, file, patchSession, host);
-            } else {
-                runFrom(file, 0L, patchSession, host);
-            }
-        });
+        SearchPromptDialog.show(context, lastQuery, lastMode, lastIgnoreCase, lastBits, lastBigEndian,
+                (q, mode, ignoreCase, bits, bigEndian, findAll) -> {
+                    byte[] pat;
+                    boolean[] mask = null;
+                    if (mode == SearchPromptDialog.Mode.HEX) {
+                        SearchPattern sp = SearchPattern.parseWildcardHex(q);
+                        if (sp == null) {
+                            host.onSearchError("Invalid Hex Pattern",
+                                    "Enter valid hex bytes or ?? wildcards (e.g. 4D ?? 5A).");
+                            return;
+                        }
+                        pat = sp.bytes;
+                        mask = sp.wildcard;
+                    } else if (mode == SearchPromptDialog.Mode.NUMBER) {
+                        pat = SearchPattern.encodeNumber(q, bits, bigEndian);
+                        if (pat == null) {
+                            host.onSearchError("Invalid Number",
+                                    String.format(Locale.US, "Enter a valid %d-bit integer or 0x hex value.", bits));
+                            return;
+                        }
+                    } else {
+                        pat = PagedFileSearcher.parseTextPattern(q);
+                        if (pat == null) {
+                            host.onSearchError("Invalid Search Pattern", "Enter text to search.");
+                            return;
+                        }
+                    }
+                    lastQuery = q;
+                    lastMode = mode;
+                    lastIgnoreCase = ignoreCase;
+                    lastBits = bits;
+                    lastBigEndian = bigEndian;
+                    lastPattern = pat;
+                    lastWildcardMask = mask;
+                    lastMatchOffset = -1L;
+                    if (findAll) runFindAll(context, file, patchSession, host);
+                    else runFrom(file, 0L, patchSession, host);
+                });
     }
 
     public void findNext(Context context, File file, long fallbackOffset, PatchSession patchSession, Host host) {
@@ -69,7 +93,10 @@ public final class SearchController {
     private void runFindAll(final Context context, final File file, final PatchSession patchSession, final Host host) {
         if (file == null || lastPattern == null) return;
         host.onSearchBusy(true, "Finding all matches...");
-        allEngine.searchAllAsync(file, lastQuery, lastHexMode, lastPattern, !lastHexMode && lastIgnoreCase,
+        boolean isHex = (lastMode == SearchPromptDialog.Mode.HEX);
+        boolean isNum = (lastMode == SearchPromptDialog.Mode.NUMBER);
+        boolean ic = (lastMode == SearchPromptDialog.Mode.TEXT && lastIgnoreCase);
+        allEngine.searchAllAsync(file, lastQuery, isHex, isNum, lastPattern, lastWildcardMask, ic,
                 patchSession.snapshotEdits(), new SearchAllEngine.Callback() {
                     @Override public void onProgress(long scanned, long total, int matchCount) {
                         host.onSearchBusy(true, String.format(Locale.US, "Searching (%d): %s / %s",
@@ -108,30 +135,26 @@ public final class SearchController {
     private void runFrom(File file, long startOffset, PatchSession patchSession, final Host host) {
         if (file == null || lastPattern == null) return;
         host.onSearchBusy(true, "Searching...");
-        searcher.searchAsync(file, startOffset, lastPattern,
-                !lastHexMode && lastIgnoreCase, patchSession.snapshotEdits(),
-                new PagedFileSearcher.Callback() {
-                    @Override
-                    public void onProgress(long scanned, long total) {
+        boolean ic = (lastMode == SearchPromptDialog.Mode.TEXT && lastIgnoreCase);
+        searcher.searchAsync(file, startOffset, lastPattern, lastWildcardMask, ic,
+                patchSession.snapshotEdits(), new PagedFileSearcher.Callback() {
+                    @Override public void onProgress(long scanned, long total) {
                         host.onSearchBusy(true, "Searching: " + HexLineFormatter.formatSize(scanned)
                                 + " / " + HexLineFormatter.formatSize(total));
                     }
 
-                    @Override
-                    public void onFound(long matchOffset, int matchLength) {
+                    @Override public void onFound(long matchOffset, int matchLength) {
                         lastMatchOffset = matchOffset;
                         host.onSearchBusy(false, "");
                         host.onSearchMatch(matchOffset, matchLength);
                     }
 
-                    @Override
-                    public void onNotFound() {
+                    @Override public void onNotFound() {
                         host.onSearchBusy(false, "");
                         host.onSearchMessage("Pattern not found.");
                     }
 
-                    @Override
-                    public void onError(String message) {
+                    @Override public void onError(String message) {
                         host.onSearchBusy(false, "");
                         host.onSearchError("Search Error", message);
                     }

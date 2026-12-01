@@ -40,6 +40,8 @@ public final class MainUiLayout {
     public final Button tableButton;
     public final Button relSearchButton;
     public final Button inspectButton;
+    public final Button scriptButton;
+    public final Button romToolsButton;
     public final HorizontalScrollView hexScrollView;
     public final ListView hexListView;
 
@@ -88,11 +90,15 @@ public final class MainUiLayout {
         tableButton = makeButton(context, "Table", 0xFF21262D);
         relSearchButton = makeButton(context, "RelSearch", 0xFF21262D);
         inspectButton = makeButton(context, "Inspect", 0xFF21262D);
+        scriptButton = makeButton(context, "Script", 0xFF21262D);
+        romToolsButton = makeButton(context, "ROM Tools", 0xFF21262D);
         actionRow.addView(goToButton);
         addWithLeftMargin(context, actionRow, searchButton, 6);
         addWithLeftMargin(context, actionRow, nextButton, 6);
         addWithLeftMargin(context, actionRow, relSearchButton, 6);
         addWithLeftMargin(context, actionRow, inspectButton, 6);
+        addWithLeftMargin(context, actionRow, scriptButton, 6);
+        addWithLeftMargin(context, actionRow, romToolsButton, 6);
         addWithLeftMargin(context, actionRow, undoButton, 6);
         addWithLeftMargin(context, actionRow, historyButton, 6);
         addWithLeftMargin(context, actionRow, elfButton, 6);
@@ -215,6 +221,8 @@ public final class MainUiLayout {
             stringsButton.setEnabled(false);
             relSearchButton.setEnabled(false);
             inspectButton.setEnabled(false);
+            scriptButton.setEnabled(false);
+            romToolsButton.setEnabled(false);
             bookmarkAddButton.setEnabled(false);
             bookmarksButton.setEnabled(false);
         }
@@ -242,6 +250,8 @@ public final class MainUiLayout {
         nextButton.setEnabled(hasFile && hasPattern);
         relSearchButton.setEnabled(hasFile);
         inspectButton.setEnabled(hasFile);
+        scriptButton.setEnabled(hasFile);
+        romToolsButton.setEnabled(hasFile);
         historyButton.setEnabled(hasFile);
         historyButton.setText(historyCount > 0 ? "History (" + historyCount + ")" : "History");
         elfButton.setEnabled(hasFile);

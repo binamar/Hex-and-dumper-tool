@@ -74,6 +74,18 @@ public final class PagedFileSearcher {
             final NavigableMap<Long, Byte> editsSnapshot,
             final Callback callback
     ) {
+        searchAsync(file, startOffset, pattern, null, ignoreAsciiCase, editsSnapshot, callback);
+    }
+
+    public void searchAsync(
+            final File file,
+            final long startOffset,
+            final byte[] pattern,
+            final boolean[] wildcardMask,
+            final boolean ignoreAsciiCase,
+            final NavigableMap<Long, Byte> editsSnapshot,
+            final Callback callback
+    ) {
         cancelCurrent();
         final AtomicBoolean cancelFlag = new AtomicBoolean(false);
         activeCancelFlag = cancelFlag;
@@ -112,7 +124,7 @@ public final class PagedFileSearcher {
 
                         int limit = totalInBuffer - patLen;
                         for (int i = 0; i <= limit; i++) {
-                            if (matchesAt(buffer, i, normalizedPattern, ignoreAsciiCase)) {
+                            if (matchesAt(buffer, i, normalizedPattern, wildcardMask, ignoreAsciiCase)) {
                                 final long matchOffset = chunkStartOffset + i;
                                 mainHandler.post(new Runnable() {
                                     @Override
@@ -165,8 +177,13 @@ public final class PagedFileSearcher {
         });
     }
 
-    private static boolean matchesAt(byte[] buf, int pos, byte[] pattern, boolean ignoreAsciiCase) {
+    private static boolean matchesAt(
+            byte[] buf, int pos, byte[] pattern, boolean[] wildcardMask, boolean ignoreAsciiCase
+    ) {
         for (int j = 0; j < pattern.length; j++) {
+            if (wildcardMask != null && j < wildcardMask.length && wildcardMask[j]) {
+                continue;
+            }
             byte b = buf[pos + j];
             if (ignoreAsciiCase && b >= 'A' && b <= 'Z') {
                 b = (byte) (b + 32);

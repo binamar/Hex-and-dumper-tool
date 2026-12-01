@@ -55,6 +55,8 @@ public class MainActivity extends Activity implements ToolsController.Host, Patc
         ui.nextButton.setOnClickListener(v -> startSearch(true));
         ui.relSearchButton.setOnClickListener(v -> extras.openRelativeSearch(this, reader, patchSession, this));
         ui.inspectButton.setOnClickListener(v -> extras.openInspector(this, reader, patchSession, topVisibleOffset, this));
+        ui.scriptButton.setOnClickListener(v -> extras.openScriptEditor(this, reader, currentDisplayName, patchSession, this));
+        ui.romToolsButton.setOnClickListener(v -> extras.openRomTools(this, reader, currentDisplayName, patchSession, topVisibleOffset, this));
         ui.undoButton.setOnClickListener(v -> performUndo());
         ui.historyButton.setOnClickListener(v -> historyController.openHistory(
                 this, reader, patchSession, REQUEST_EXPORT_PATCHES, REQUEST_IMPORT_PATCHES, this));
@@ -147,7 +149,7 @@ public class MainActivity extends Activity implements ToolsController.Host, Patc
         searchController.reset();
         toolsController.resetForNewFile();
         diffController.clearFileBackedSources();
-        stringsController.resetForNewFile();
+        stringsController.resetForNewFile(); extras.resetForNewFile();
         currentDisplayName = displayName;
         try {
             reader = new PagedFileReader(cachedFile);
@@ -248,16 +250,12 @@ public class MainActivity extends Activity implements ToolsController.Host, Patc
         ui.offsetStatusText.setText(String.format(Locale.US, "Offset: 0x%08X (%d)", offset, offset));
     }
 
-    @Override
-    public void onPatchApplied(long offset, byte[] oldBytes, byte[] newBytes, String note) {
+    @Override public void onPatchApplied(long offset, byte[] oldBytes, byte[] newBytes, String note) {
         historyController.recordPatch(this, offset, oldBytes, newBytes, note, this);
     }
-
-    @Override
-    public void onHistoryChanged() {
+    @Override public void onHistoryChanged() {
         if (hexAdapter != null) hexAdapter.notifyDataSetChanged();
-        refreshHeaderInfo();
-        updateActionStates();
+        refreshHeaderInfo(); updateActionStates();
     }
 
     @Override public void onTableChanged(CharTable activeTable) {

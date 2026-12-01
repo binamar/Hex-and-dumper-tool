@@ -61,12 +61,27 @@ public final class SearchAllEngine {
             final NavigableMap<Long, Byte> edits,
             final Callback callback
     ) {
+        searchAllAsync(file, query, isHexMode, false, pattern, null, ignoreAsciiCase, edits, callback);
+    }
+
+    public void searchAllAsync(
+            final File file,
+            final String query,
+            final boolean isHexMode,
+            final boolean forceNumberType,
+            final byte[] pattern,
+            final boolean[] wildcardMask,
+            final boolean ignoreAsciiCase,
+            final NavigableMap<Long, Byte> edits,
+            final Callback callback
+    ) {
         cancelCurrent();
         final AtomicBoolean cancel = new AtomicBoolean(false);
         activeCancelFlag = cancel;
         executor.execute(() -> {
             try {
-                final Result res = scanAll(file, query, isHexMode, pattern, ignoreAsciiCase, edits, cancel,
+                final Result res = scanAll(file, query, isHexMode, forceNumberType, pattern, wildcardMask,
+                        ignoreAsciiCase, edits, cancel,
                         (s, t, c) -> mainHandler.post(() -> { if (!cancel.get()) callback.onProgress(s, t, c); }));
                 if (!cancel.get()) mainHandler.post(() -> callback.onComplete(res));
             } catch (final IOException e) {
@@ -80,6 +95,21 @@ public final class SearchAllEngine {
             String query,
             boolean isHexMode,
             byte[] pattern,
+            boolean ignoreAsciiCase,
+            NavigableMap<Long, Byte> edits,
+            AtomicBoolean cancelFlag,
+            ProgressListener progress
+    ) throws IOException {
+        return scanAll(file, query, isHexMode, false, pattern, null, ignoreAsciiCase, edits, cancelFlag, progress);
+    }
+
+    public static Result scanAll(
+            File file,
+            String query,
+            boolean isHexMode,
+            boolean forceNumberType,
+            byte[] pattern,
+            boolean[] wildcardMask,
             boolean ignoreAsciiCase,
             NavigableMap<Long, Byte> edits,
             AtomicBoolean cancelFlag,
@@ -111,12 +141,12 @@ public final class SearchAllEngine {
 
                 int limit = totalInBuf - patLen;
                 for (int i = 0; i <= limit; i++) {
-                    if (matchesAt(buffer, i, normalized, ignoreAsciiCase)) {
+                    if (matchesAt(buffer, i, normalized, wildcardMask, ignoreAsciiCase)) {
                         if (items.size() >= MAX_MATCHES) {
                             truncated = true;
                             break;
                         }
-                        items.add(buildItem(buffer, totalInBuf, i, chunkOffset + i, patLen, isHexMode));
+                        items.add(buildItem(buffer, totalInBuf, i, chunkOffset + i, patLen, isHexMode, forceNumberType));
                     }
                 }
                 if (truncated) break;
@@ -141,7 +171,7 @@ public final class SearchAllEngine {
     }
 
     private static SearchMatchItem buildItem(
-            byte[] buf, int bufLen, int pos, long offset, int patLen, boolean isHexMode
+            byte[] buf, int bufLen, int pos, long offset, int patLen, boolean isHexMode, boolean forceNumberType
     ) {
         byte[] matched = Arrays.copyOfRange(buf, pos, pos + patLen);
         String hexPreview = PatchRecord.formatSpacedHex(matched, 12);
@@ -157,7 +187,7 @@ public final class SearchAllEngine {
 
         String textPreview;
         int spanLen = patLen;
-        if (allPrintable) {
+        if (!forceNumberType && allPrintable) {
             int left = pos;
             while (left > 0 && (pos - left) < 24 && isWordPrintable(buf[left - 1] & 0xFF)) left--;
             int right = pos + patLen;
@@ -176,11 +206,9 @@ public final class SearchAllEngine {
         }
 
         boolean numericToken = allPrintable && SearchFilterCriteria.isNumericToken(textPreview);
-        boolean isNumber = numericToken || !allPrintable;
-        boolean isText = allPrintable && !numericToken;
-        if (isHexMode && allPrintable && numericToken) {
-            isNumber = true;
-        }
+        boolean isNumber = forceNumberType || numericToken || !allPrintable;
+        boolean isText = !forceNumberType && allPrintable && !numericToken;
+        if (isHexMode && allPrintable && numericToken) isNumber = true;
         return new SearchMatchItem(offset, patLen, spanLen, isNumber, isText, textPreview, hexPreview);
     }
 
@@ -188,8 +216,11 @@ public final class SearchAllEngine {
         return u >= 0x20 && u <= 0x7E;
     }
 
-    private static boolean matchesAt(byte[] buf, int pos, byte[] pattern, boolean ignoreAsciiCase) {
+    private static boolean matchesAt(
+            byte[] buf, int pos, byte[] pattern, boolean[] wildcardMask, boolean ignoreAsciiCase
+    ) {
         for (int j = 0; j < pattern.length; j++) {
+            if (wildcardMask != null && j < wildcardMask.length && wildcardMask[j]) continue;
             byte b = buf[pos + j];
             if (ignoreAsciiCase && b >= 'A' && b <= 'Z') b = (byte) (b + 32);
             if (b != pattern[j]) return false;

@@ -87,16 +87,19 @@ public final class HexLineFormatter {
         }
 
         sb.append(" |");
-        for (int i = 0; i < 16; i++) {
-            if (i < availableBytes) {
-                int b = pageData[pageOffset + i] & 0xFF;
-                if (activeTable != null) {
-                    sb.append(activeTable.mapByte(b));
-                } else {
-                    sb.append((b >= 0x20 && b <= 0x7E) ? (char) b : '.');
-                }
-            } else {
+        if (activeTable != null) {
+            activeTable.appendRowText(pageData, pageOffset, availableBytes, sb);
+            for (int i = availableBytes; i < 16; i++) {
                 sb.append(' ');
+            }
+        } else {
+            for (int i = 0; i < 16; i++) {
+                if (i < availableBytes) {
+                    int b = pageData[pageOffset + i] & 0xFF;
+                    sb.append((b >= 0x20 && b <= 0x7E) ? (char) b : '.');
+                } else {
+                    sb.append(' ');
+                }
             }
         }
         sb.append('|');

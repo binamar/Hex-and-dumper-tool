@@ -100,11 +100,17 @@ public final class TblController {
                         .setType("text/plain").putExtra(Intent.EXTRA_TITLE, safe + ".tbl");
                 activity.startActivityForResult(i, REQUEST_EXPORT_TBL);
             }
-            @Override public void onAddOrEditEntry(int editIndex, int byteVal, String mappedText) {
-                CharTable active = getActiveTable();
-                if (active == null) return;
-                if (editIndex >= 0) active.replaceEntryAt(editIndex, new TblEntry(byteVal, mappedText, true));
-                else active.setEntry(byteVal, mappedText, true);
+            @Override public void onApplyPreset(TblPresets.Preset preset) {
+                CharTable tbl = TblPresets.create(preset);
+                tables.add(tbl);
+                activeTableId = tbl.id;
+                persistAndNotify(activity, host);
+                host.onToast("Activated preset: " + tbl.name);
+            }
+            @Override public void onAddOrEditEntry(int editIndex, String hexKey, String mappedText) {
+                CharTable active = ensureActiveTable();
+                if (editIndex >= 0) active.replaceEntryAt(editIndex, new TblEntry(hexKey, mappedText, true));
+                else active.setEntry(hexKey, mappedText, true);
                 persistAndNotify(activity, host);
             }
             @Override public void onToggleEntry(int index) {
