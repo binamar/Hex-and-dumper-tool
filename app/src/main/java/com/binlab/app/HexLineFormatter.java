@@ -20,6 +20,36 @@ public final class HexLineFormatter {
         return String.format(Locale.US, "%0" + hexDigits + "X", offset);
     }
 
+    public static int hexCharStart(int byteIndex, int offsetDigits) {
+        return offsetDigits + 2 + byteIndex * 3 + (byteIndex >= 8 ? 1 : 0);
+    }
+
+    public static int asciiCharIndex(int byteIndex, int offsetDigits) {
+        return offsetDigits + 2 + 51 + byteIndex;
+    }
+
+    public static int getByteIndexAtChar(int charIndex, int offsetDigits) {
+        int hexStart = offsetDigits + 2;
+        int asciiStart = hexStart + 51;
+        if (charIndex >= asciiStart && charIndex < asciiStart + 16) {
+            return charIndex - asciiStart;
+        }
+        if (charIndex >= hexStart && charIndex < hexStart + 49) {
+            int rel = charIndex - hexStart;
+            if (rel == 24) {
+                return 7;
+            }
+            if (rel > 24) {
+                rel -= 1;
+            }
+            int idx = rel / 3;
+            if (idx >= 0 && idx < 16) {
+                return idx;
+            }
+        }
+        return -1;
+    }
+
     public static String formatLine(
             long lineOffset,
             byte[] pageData,

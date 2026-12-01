@@ -52,6 +52,19 @@ public final class PagedFileReader {
         }
     }
 
+    public Byte getByteFromCache(long offset) {
+        if (offset < 0 || offset >= fileSize) {
+            return null;
+        }
+        long pageIndex = offset / PAGE_SIZE;
+        int pageOffset = (int) (offset % PAGE_SIZE);
+        byte[] page = getCachedPage(pageIndex);
+        if (page == null || pageOffset >= page.length) {
+            return null;
+        }
+        return page[pageOffset];
+    }
+
     public void loadPageAsync(final long pageIndex, final Runnable onLoaded) {
         if (closed || pageIndex < 0) {
             return;
