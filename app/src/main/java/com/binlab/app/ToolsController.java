@@ -19,16 +19,22 @@ public final class ToolsController {
 
     private final Elf64Parser elfParser = new Elf64Parser();
     private final MetadataDumper metadataDumper = new MetadataDumper();
+    private final UnityFsParser unityFsParser = new UnityFsParser();
+    private final UnityFsExtractor unityFsExtractor = new UnityFsExtractor();
 
     private Elf64Info cachedElfInfo;
     private String cachedElfError;
     private boolean elfParsedForFile = false;
     private File pendingExportDumpFile;
+    private UnityFsArchive pendingBundleArchive;
+    private UnityFsNode pendingExtractNode;
 
     public void resetForNewFile() {
         cachedElfInfo = null;
         cachedElfError = null;
         elfParsedForFile = false;
+        pendingBundleArchive = null;
+        pendingExtractNode = null;
     }
 
     public void openElfArm64(
@@ -133,8 +139,64 @@ public final class ToolsController {
         });
     }
 
+    public void openUnityFsInspector(
+            final Activity activity,
+            final PagedFileReader reader,
+            final int extractRequestCode,
+            final Host host
+    ) {
+        if (reader == null) return;
+        host.setBusy(true, "Parsing UnityFS bundle...");
+        unityFsParser.parseAsync(reader.getFile(), new UnityFsParser.Callback() {
+            @Override public void onSuccess(UnityFsArchive archive) {
+                if (host.isFinished()) return;
+                host.setBusy(false, "");
+                UnityFsDialog.show(activity, archive, node -> {
+                    pendingBundleArchive = archive;
+                    pendingExtractNode = node;
+                    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("*/*");
+                    intent.putExtra(Intent.EXTRA_TITLE, node.fileNameOnly());
+                    activity.startActivityForResult(intent, extractRequestCode);
+                });
+            }
+            @Override public void onError(String message) {
+                if (host.isFinished()) return;
+                host.setBusy(false, "");
+                new AlertDialog.Builder(activity)
+                        .setTitle("UnityFS Inspector")
+                        .setMessage(message)
+                        .setPositiveButton("OK", null)
+                        .show();
+            }
+        });
+    }
+
+    public void extractBundleNodeToUri(Activity activity, PagedFileReader reader, Uri destUri, final Host host) {
+        if (reader == null || pendingBundleArchive == null || pendingExtractNode == null) return;
+        host.setBusy(true, "Extracting " + pendingExtractNode.fileNameOnly() + "...");
+        unityFsExtractor.extractNodeAsync(activity, reader.getFile(), pendingBundleArchive,
+                pendingExtractNode, destUri, new UnityFsExtractor.Callback() {
+                    @Override public void onProgress(String status) {
+                        if (!host.isFinished()) host.setBusy(true, status);
+                    }
+                    @Override public void onSuccess(String fileName, long size) {
+                        if (!host.isFinished()) {
+                            host.setBusy(false, "");
+                            host.onToast("Extracted " + fileName + " (" + HexLineFormatter.formatSize(size) + ")");
+                        }
+                    }
+                    @Override public void onError(String message) {
+                        if (!host.isFinished()) { host.setBusy(false, ""); host.onToast(message); }
+                    }
+                });
+    }
+
     public void shutdown() {
         elfParser.shutdown();
         metadataDumper.shutdown();
+        unityFsParser.shutdown();
+        unityFsExtractor.shutdown();
     }
 }

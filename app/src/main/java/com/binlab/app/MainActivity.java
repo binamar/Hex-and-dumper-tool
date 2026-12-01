@@ -22,6 +22,7 @@ public class MainActivity extends Activity implements ToolsController.Host {
     private static final int REQUEST_OPEN_DOCUMENT = 1001;
     private static final int REQUEST_CREATE_DOCUMENT = 1002;
     private static final int REQUEST_EXPORT_DUMP = 1003;
+    private static final int REQUEST_EXTRACT_BUNDLE = 1004;
 
     private MainUiLayout ui;
     private final FileCacheCopier copier = new FileCacheCopier();
@@ -57,6 +58,8 @@ public class MainActivity extends Activity implements ToolsController.Host {
                 toolsController.openElfArm64(this, reader, patchSession, topVisibleOffset, this));
         ui.metadataButton.setOnClickListener(v ->
                 toolsController.openMetadataDumper(this, reader, currentDisplayName, REQUEST_EXPORT_DUMP, this));
+        ui.bundleButton.setOnClickListener(v ->
+                toolsController.openUnityFsInspector(this, reader, REQUEST_EXTRACT_BUNDLE, this));
 
         ui.hexListView.setOnTouchListener((v, event) -> {
             if (event.getAction() == MotionEvent.ACTION_DOWN) lastTapX = event.getX();
@@ -102,6 +105,7 @@ public class MainActivity extends Activity implements ToolsController.Host {
         if (requestCode == REQUEST_OPEN_DOCUMENT) importUri(data.getData());
         else if (requestCode == REQUEST_CREATE_DOCUMENT) saveToUri(data.getData());
         else if (requestCode == REQUEST_EXPORT_DUMP) toolsController.exportDumpToUri(this, data.getData(), this);
+        else if (requestCode == REQUEST_EXTRACT_BUNDLE) toolsController.extractBundleNodeToUri(this, reader, data.getData(), this);
     }
 
     private void importUri(Uri uri) {
@@ -248,6 +252,7 @@ public class MainActivity extends Activity implements ToolsController.Host {
             ui.nextButton.setEnabled(false);
             ui.elfButton.setEnabled(false);
             ui.metadataButton.setEnabled(false);
+            ui.bundleButton.setEnabled(false);
         } else {
             updateActionStates();
         }
@@ -269,6 +274,7 @@ public class MainActivity extends Activity implements ToolsController.Host {
         ui.nextButton.setEnabled(hasFile && searchController.hasActivePattern());
         ui.elfButton.setEnabled(hasFile);
         ui.metadataButton.setEnabled(hasFile);
+        ui.bundleButton.setEnabled(hasFile);
         ui.undoButton.setEnabled(patchSession.canUndo());
         ui.undoButton.setText(patchSession.canUndo() ? "Undo (" + patchSession.getUndoCount() + ")" : "Undo");
     }
