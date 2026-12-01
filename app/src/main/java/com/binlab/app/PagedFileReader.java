@@ -52,6 +52,11 @@ public final class PagedFileReader {
         }
     }
 
+    public interface RangeCallback {
+        void onRangeRead(byte[] data);
+        void onError(String message);
+    }
+
     public Byte getByteFromCache(long offset) {
         if (offset < 0 || offset >= fileSize) {
             return null;
@@ -63,6 +68,52 @@ public final class PagedFileReader {
             return null;
         }
         return page[pageOffset];
+    }
+
+    public void readRangeAsync(final long offset, final int length, final RangeCallback callback) {
+        if (closed || offset < 0 || length <= 0 || offset + length > fileSize) {
+            if (callback != null) {
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        callback.onError("Offset range is outside file bounds.");
+                    }
+                });
+            }
+            return;
+        }
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final byte[] data = new byte[length];
+                    synchronized (raf) {
+                        if (closed) {
+                            return;
+                        }
+                        raf.seek(offset);
+                        raf.readFully(data);
+                    }
+                    if (!closed && callback != null) {
+                        mainHandler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                callback.onRangeRead(data);
+                            }
+                        });
+                    }
+                } catch (final IOException e) {
+                    if (!closed && callback != null) {
+                        mainHandler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                callback.onError("Read failed: " + e.getMessage());
+                            }
+                        });
+                    }
+                }
+            }
+        });
     }
 
     public void loadPageAsync(final long pageIndex, final Runnable onLoaded) {
