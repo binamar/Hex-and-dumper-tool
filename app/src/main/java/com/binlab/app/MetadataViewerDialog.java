@@ -167,6 +167,10 @@ public final class MetadataViewerDialog {
         );
     }
 
+    private static int dp(int v) {
+        return Math.round(v * android.content.res.Resources.getSystem().getDisplayMetrics().density);
+    }
+
     private static int dp(Context c, int v) {
         return (int) TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics()
